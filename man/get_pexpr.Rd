@@ -21,12 +21,19 @@ than or equal to \code{threshold} are considered expressed.}
 \item{digits}{Number of decimal places used to round percentages.}
 }
 \value{
-A numeric matrix with genes or observations in rows, groups in
+A numeric data frame with genes or observations in rows, groups in
   columns, and percentages as values.
 }
 \description{
 Calculates, for each gene or observation, the percentage of cells or samples
-in each group that meet the expression threshold.
+in each group that meet the expression threshold. Aggregation is performed
+using \pkg{scrapper} to reduce runtime and memory consumption.
+}
+\details{
+When \code{threshold = 0}, detection frequencies are calculated directly
+without constructing an intermediate logical expression matrix.
+For positive thresholds, a binary expression matrix is generated prior
+to aggregation.
 }
 \examples{
 ngenes <- 10

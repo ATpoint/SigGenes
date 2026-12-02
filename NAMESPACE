@@ -6,38 +6,52 @@ export(de_limma)
 export(get_pexpr)
 export(make_design)
 export(mockSCE)
-importFrom(Matrix,Matrix)
 importFrom(Matrix,colSums)
-importFrom(Matrix,sparse.model.matrix)
-importFrom(Matrix,t)
-importFrom(S4Vectors,DataFrame)
-importFrom(S4Vectors,SimpleList)
-importFrom(SingleCellExperiment,"altExp<-")
-importFrom(SingleCellExperiment,SingleCellExperiment)
-importFrom(SingleCellExperiment,sizeFactors)
-importFrom(SummarizedExperiment,"assay<-")
-importFrom(SummarizedExperiment,"assayNames<-")
-importFrom(SummarizedExperiment,"colData<-")
-importFrom(SummarizedExperiment,assay)
-importFrom(SummarizedExperiment,assayNames)
-importFrom(SummarizedExperiment,colData)
-importFrom(edgeR,calcNormFactors)
-importFrom(edgeR,cpm)
-importFrom(edgeR,filterByExpr)
-importFrom(limma,arrayWeights)
-importFrom(limma,contrasts.fit)
-importFrom(limma,is.fullrank)
-importFrom(limma,lmFit)
-importFrom(limma,makeContrasts)
-importFrom(limma,topTreat)
-importFrom(limma,treat)
-importFrom(methods,as)
-importFrom(methods,is)
-importFrom(stats,as.formula)
-importFrom(stats,median)
-importFrom(stats,model.matrix)
-importFrom(stats,p.adjust)
-importFrom(stats,rnbinom)
-importFrom(stats,runif)
-importFrom(utils,combn)
-importFrom(utils,head)
+importFrom(S4Vectors,
+  DataFrame,
+  SimpleList
+)
+importFrom(SingleCellExperiment,
+  "altExp<-",
+  SingleCellExperiment,
+  sizeFactors
+)
+importFrom(SummarizedExperiment,
+  "assay<-",
+  "assayNames<-",
+  "colData<-",
+  assay,
+  assayNames,
+  colData
+)
+importFrom(edgeR,
+  calcNormFactors,
+  cpm,
+  filterByExpr
+)
+importFrom(limma,
+  arrayWeights,
+  contrasts.fit,
+  is.fullrank,
+  lmFit,
+  makeContrasts,
+  topTreat,
+  treat
+)
+importFrom(methods,
+  as,
+  is
+)
+importFrom(scrapper,aggregateAcrossCells)
+importFrom(stats,
+  as.formula,
+  median,
+  model.matrix,
+  p.adjust,
+  rnbinom,
+  runif
+)
+importFrom(utils,
+  combn,
+  head
+)

@@ -1,7 +1,8 @@
 #' Percentage of expressing cells per group
 #'
 #' Calculates, for each gene or observation, the percentage of cells or samples
-#' in each group that meet the expression threshold.
+#' in each group that meet the expression threshold. Aggregation is performed
+#' using \pkg{scrapper} to reduce runtime and memory consumption.
 #'
 #' @param data Numeric matrix-like object with genes or observations in rows and
 #'   cells or samples in columns. Dense matrices, data frames, and sparse
@@ -13,7 +14,13 @@
 #'   than or equal to \code{threshold} are considered expressed.
 #' @param digits Number of decimal places used to round percentages.
 #'
-#' @return A numeric matrix with genes or observations in rows, groups in
+#' @details
+#' When \code{threshold = 0}, detection frequencies are calculated directly
+#' without constructing an intermediate logical expression matrix.
+#' For positive thresholds, a binary expression matrix is generated prior
+#' to aggregation.
+#'
+#' @return A numeric data frame with genes or observations in rows, groups in
 #'   columns, and percentages as values.
 #'
 #' @examples
@@ -36,10 +43,11 @@
 #'
 #' @author Alexander Bender
 #'
-#' @importFrom Matrix Matrix sparse.model.matrix t
+#' @importFrom scrapper aggregateAcrossCells
 #'
 #' @export
 get_pexpr <- function(data, group, threshold = 0, digits = 2) {
+
   if (ncol(data) != length(group))
     stop("ncol(data) != length(group)")
 
@@ -47,27 +55,37 @@ get_pexpr <- function(data, group, threshold = 0, digits = 2) {
       is.na(threshold) || threshold < 0)
     stop("threshold must be a single non-negative number")
 
-  if(anyNA(group))
+  if (anyNA(group))
     stop("group must not contain missing values")
 
   group <- factor(group)
-  detected <- if (threshold == 0) data > 0 else data >= threshold
+  rn <- rownames(data)
 
-  if (inherits(data, "sparseMatrix")) {
-    design <- sparse.model.matrix(~ group - 1)
-    out <- detected %*% design
-    out <- t(t(out) / tabulate(group, nbins = nlevels(group)))
-    colnames(out) <- levels(group)
-  } else {
-    out <- rowsum(t(detected * 1), group, reorder = FALSE)
-    out <- t(out / tabulate(group, nbins = nlevels(group)))
+  if (is.data.frame(data))
+    data <- as.matrix(data)
+
+  if (threshold > 0)
+    data <- (data >= threshold) * 1
+
+  args <- list(x = data, factors = list(group = group))
+
+  # Compatibility with older scrapper versions
+  if ("compute.sum" %in% names(formals(aggregateAcrossCells))) {
+    args$compute.sum <- FALSE
+    args$compute.detected <- TRUE
+    args$compute.median <- FALSE
   }
 
+  agg <- do.call(aggregateAcrossCells, args)
+
+  out <- sweep(agg$detected, 2, agg$counts, "/")
+  dimnames(out) <- list(rn, as.character(agg$combinations$group))
+  out <- out[, levels(group), drop = FALSE]
+
   ro <- round(100 * out, digits)
-  ro <- data.frame(as.matrix(ro), check.names = FALSE, check.rows = FALSE)
+  ro <- data.frame(ro, check.names = FALSE, check.rows = FALSE)
 
   return(ro)
-
 }
 
 #' Makes all pairwise contrasts based on an intercept-less design
@@ -155,22 +173,39 @@ get_pexpr <- function(data, group, threshold = 0, digits = 2) {
 #' Aggregate counts to pseudobulk
 #'
 #' Aggregates columns of a count matrix by combinations of metadata variables,
-#' returning summed counts and pseudobulk-level metadata.
+#' returning summed counts and pseudobulk-level metadata. Aggregation is
+#' performed using \pkg{scrapper} to reduce runtime and memory consumption.
 #'
-#' @param count_matrix Numeric matrix-like object with features in rows and cells
-#'   in columns.
-#' @param metadata Data frame-like object with one row per cell.
+#' @param count_matrix Numeric matrix-like object with features in rows and
+#'   cells in columns. Dense and sparse matrices are supported.
+#' @param metadata Data frame-like object with one row per cell, in the same
+#'   order as the columns of \code{count_matrix}.
 #' @param aggregate_by Character vector naming metadata columns used to define
 #'   pseudobulk samples.
 #' @param sep Character string separating metadata values in pseudobulk names.
-#' @param format EIther list or sce. If list will return a SimpleList with the count matrix and metadata,
-#'   and if sce then returns a SingleCellExperiment with first assay being the counts and metadata as colData.
+#' @param format Character string specifying the output format. If
+#'   \code{"list"}, returns a \code{SimpleList} containing the count matrix
+#'   and metadata. If \code{"sce"}, returns a \code{SingleCellExperiment}
+#'   with summed counts as the counts assay and metadata as column data.
 #'
-#' @return A list with:
+#' @details
+#' Pseudobulk samples are ordered by the first occurrence of each combination
+#' of aggregation variables in the metadata. The number of cells contributing
+#' to each pseudobulk sample is stored in the \code{ncells} metadata column.
+#'
+#' Aggregation variables must not contain missing values. If distinct
+#' combinations of metadata values produce identical pseudobulk names,
+#' an error is raised and a different separator must be specified.
+#'
+#' The returned count matrix is dense, irrespective of the input matrix
+#' representation.
+#'
+#' @return Depending on \code{format}, either a \code{SimpleList} with:
 #' \describe{
 #'   \item{\code{counts}}{Feature-by-pseudobulk matrix of summed counts.}
 #'   \item{\code{metadata}}{Pseudobulk metadata including the number of cells.}
 #' }
+#' or a \code{SingleCellExperiment} containing the same information.
 #'
 #' @examples
 #' sce <- mockSCE()
@@ -183,48 +218,88 @@ get_pexpr <- function(data, group, threshold = 0, digits = 2) {
 #'   aggregate_by = c("group", "group2")
 #' )
 #'
-#' @importFrom Matrix sparse.model.matrix t
+#' pb_sce <- aggregate_to_pseudobulk(
+#'   count_matrix = SummarizedExperiment::assay(sce),
+#'   metadata = SummarizedExperiment::colData(sce),
+#'   aggregate_by = c("group", "group2"),
+#'   format = "sce"
+#' )
+#'
+#' @author Alexander Bender
+#'
+#' @importFrom scrapper aggregateAcrossCells
 #' @importFrom S4Vectors SimpleList DataFrame
 #' @importFrom SingleCellExperiment SingleCellExperiment
+#'
 #' @export
-aggregate_to_pseudobulk <- function(count_matrix, metadata, aggregate_by, sep = ".", format = c("list", "sce")) {
+aggregate_to_pseudobulk <- function(count_matrix, metadata, aggregate_by,
+                                    sep = ".", format = c("list", "sce")) {
 
   if (ncol(count_matrix) != nrow(metadata))
     stop("ncol(count_matrix) != nrow(metadata)")
 
-  aggreg <- data.frame(metadata[, aggregate_by, drop = FALSE])
+  if (!is.character(aggregate_by) || !length(aggregate_by))
+    stop("aggregate_by must be a non-empty character vector")
+
+  if (!all(aggregate_by %in% colnames(metadata)))
+    stop("Not all aggregation variables are present in metadata")
+
+  if (anyDuplicated(aggregate_by))
+    stop("aggregate_by must not contain duplicated column names")
+
+  if (ncol(count_matrix) == 0L)
+    stop("count_matrix must contain at least one column")
+
+  aggreg <- data.frame(metadata[, aggregate_by, drop = FALSE],
+                       check.names = FALSE)
+
   if (anyNA(aggreg))
-    stop("Aggregation variables must not contain missing values. Check metadata!")
+    stop("Aggregation variables must not contain missing values")
 
-  format <- match.arg(format, choices = c("list", "sce"), several.ok = FALSE)
+  if ("ncells" %in% colnames(aggreg))
+    stop("'ncells' is reserved for the number of aggregated cells")
 
-  ids <- do.call(paste, c(aggreg, sep = sep))
+  format <- match.arg(format)
+
+  ids <- do.call(paste, c(unname(as.list(aggreg)), list(sep = sep)))
   group <- factor(ids, levels = unique(ids))
 
-  if (inherits(count_matrix, "sparseMatrix")) {
-    design <- sparse.model.matrix(~ group - 1)
-    counts <- count_matrix %*% design
-    } else {
-    counts <- t(rowsum(t(count_matrix), group, reorder = FALSE))
+  if (nrow(unique(aggreg)) != nlevels(group))
+    stop("Aggregation identifiers are not unique. Change sep.")
+
+  # Aggregate counts using scrapper
+  args <- list(x = count_matrix, factors = list(group = group))
+
+  # Compatibility with older scrapper versions
+  if ("compute.sum" %in% names(formals(aggregateAcrossCells))) {
+    args$compute.sum <- TRUE
+    args$compute.detected <- FALSE
+    args$compute.median <- FALSE
   }
 
-  colnames(counts) <- levels(group)
+  agg <- do.call(aggregateAcrossCells, args)
+
+  # Restore original pseudobulk sample ordering
+  idx <- match(levels(group), as.character(agg$combinations$group))
+
+  if (anyNA(idx))
+    stop("Failed to match aggregated groups")
+
+  counts <- agg$sum[, idx, drop = FALSE]
+  dimnames(counts) <- list(rownames(count_matrix), levels(group))
+
+  # Construct pseudobulk metadata
   meta <- aggreg[match(levels(group), ids), , drop = FALSE]
   rownames(meta) <- levels(group)
-  meta$ncells <- tabulate(group)
+  meta$ncells <- tabulate(group, nbins = nlevels(group))
 
-  if(format == "list")
-    out <- SimpleList(counts = counts, metadata = meta)
+  if (format == "list")
+    return(SimpleList(counts = counts, metadata = meta))
 
-  if(format == "sce"){
-
-    out <- SingleCellExperiment(
-      assays = list(counts = counts), colData = DataFrame(meta, check.names = FALSE)
-    )
-
-  }
-
-  return(out)
+  SingleCellExperiment(
+    assays = list(counts = counts),
+    colData = DataFrame(meta, check.names = FALSE)
+  )
 }
 
 #' Create an intercept-free design matrix

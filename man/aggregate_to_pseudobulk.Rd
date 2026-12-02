@@ -13,29 +13,46 @@ aggregate_to_pseudobulk(
 )
 }
 \arguments{
-\item{count_matrix}{Numeric matrix-like object with features in rows and cells
-in columns.}
+\item{count_matrix}{Numeric matrix-like object with features in rows and
+cells in columns. Dense and sparse matrices are supported.}
 
-\item{metadata}{Data frame-like object with one row per cell.}
+\item{metadata}{Data frame-like object with one row per cell, in the same
+order as the columns of \code{count_matrix}.}
 
 \item{aggregate_by}{Character vector naming metadata columns used to define
 pseudobulk samples.}
 
 \item{sep}{Character string separating metadata values in pseudobulk names.}
 
-\item{format}{EIther list or sce. If list will return a SimpleList with the count matrix and metadata,
-and if sce then returns a SingleCellExperiment with first assay being the counts and metadata as colData.}
+\item{format}{Character string specifying the output format. If
+\code{"list"}, returns a \code{SimpleList} containing the count matrix
+and metadata. If \code{"sce"}, returns a \code{SingleCellExperiment}
+with summed counts as the counts assay and metadata as column data.}
 }
 \value{
-A list with:
+Depending on \code{format}, either a \code{SimpleList} with:
 \describe{
   \item{\code{counts}}{Feature-by-pseudobulk matrix of summed counts.}
   \item{\code{metadata}}{Pseudobulk metadata including the number of cells.}
 }
+or a \code{SingleCellExperiment} containing the same information.
 }
 \description{
 Aggregates columns of a count matrix by combinations of metadata variables,
-returning summed counts and pseudobulk-level metadata.
+returning summed counts and pseudobulk-level metadata. Aggregation is
+performed using \pkg{scrapper} to reduce runtime and memory consumption.
+}
+\details{
+Pseudobulk samples are ordered by the first occurrence of each combination
+of aggregation variables in the metadata. The number of cells contributing
+to each pseudobulk sample is stored in the \code{ncells} metadata column.
+
+Aggregation variables must not contain missing values. If distinct
+combinations of metadata values produce identical pseudobulk names,
+an error is raised and a different separator must be specified.
+
+The returned count matrix is dense, irrespective of the input matrix
+representation.
 }
 \examples{
 sce <- mockSCE()
@@ -48,4 +65,14 @@ pb <- aggregate_to_pseudobulk(
   aggregate_by = c("group", "group2")
 )
 
+pb_sce <- aggregate_to_pseudobulk(
+  count_matrix = SummarizedExperiment::assay(sce),
+  metadata = SummarizedExperiment::colData(sce),
+  aggregate_by = c("group", "group2"),
+  format = "sce"
+)
+
+}
+\author{
+Alexander Bender
 }

@@ -1,3 +1,7 @@
+CHANGES IN VERSION 1.2.2
+
+    o Use the scrapper package for `get_pexpr()` for speedup and notable decreased memory footprint
+
 CHANGES IN VERSION 1.2.1
 
     o The percent expression columns will now always be added if percent expression filter is used
