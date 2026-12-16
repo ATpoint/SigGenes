@@ -2,7 +2,7 @@
 % Please edit documentation in R/signatures.R
 \name{create_signatures}
 \alias{create_signatures}
-\title{Create group-specific gene signatures based on pairwise differential analysis results}
+\title{Create group-specific gene signatures from differential analysis results}
 \usage{
 create_signatures(
   x,
@@ -13,39 +13,59 @@ create_signatures(
   signif_threshold = 0.05,
   effect_column = "logFC",
   effect_threshold = 0,
-  rank_column = "P.Value",
-  rank_method = "increasing",
+  rank_column = "t",
+  rank_method = NULL,
   gene_column = "Gene"
 )
 }
 \arguments{
-\item{x}{List with DE results from \code{de_limma} run with \code{mode="pairwise"}}
+\item{x}{Output of \code{de_limma}, either with \code{mode="pairwise"} or \code{mode="average"}.}
 
-\item{n}{The maximum number of top signature genes per group to return}
+\item{n}{The maximum number of top signature genes per group to return.}
 
-\item{min_prop}{A number greater zero and smaller or equal than 1. Defines the stringency of the signature. It is the proportion
-of groups that a gene needs to be overexpressed to. A value of 1 means a gene must be overexpressed versus all other groups. A value
-of 0.75 means overexpressed versus 75\% of other groups.}
+\item{min_prop}{A number larger than 0 and not larger than 1. Defines the stringency of the signature
+for pairwise results. It is the proportion of other groups that a gene must be overexpressed against.
+A value of 1 means overexpressed versus all other groups, 0.75 means versus 75\% of the other groups.
+The resulting number of groups is rounded down, but is at least one. Not used for average results.}
 
-\item{exclude_groups}{Vector with group names to exclude from signature creation. Can be helpful if a group is expected to be transitional between two other groups
-so one would not expect unique genes defining this group. Can help returning more genes for the remaining groups.}
+\item{exclude_groups}{Vector with group names to exclude from signature creation. For pairwise results
+the comparisons with these groups are ignored, which can return more genes for the remaining groups,
+for example if a group is transitional between two others. For average results no signature is
+returned for these groups, but they are still part of the average the others were compared with.}
 
-\item{signif_column}{Name of the significance column in \code{x}.}
+\item{signif_column}{Name of the significance column in the result tables.}
 
-\item{signif_threshold}{Threshold for significance.}
+\item{signif_threshold}{Threshold for significance. Genes must be below.}
 
-\item{effect_column}{Name of the effect column in \code{x}.}
+\item{effect_column}{Name of the effect column in the result tables.}
 
-\item{effect_threshold}{Threshold for effect size \(below this is "underexpressed", above is "overexpressed"\)}
+\item{effect_threshold}{Threshold for the effect size. Genes must be above.}
 
-\item{rank_column}{Name of the column in \code{x} to use for ranking.}
+\item{rank_column}{Name of the column in the result tables to use for ranking.}
 
-\item{rank_method}{Either "decreasing" or "increasing" ranking direction}
+\item{rank_method}{Either \code{"decreasing"} or \code{"increasing"}, depending on whether large or
+small values in \code{rank_column} are best. By default, this is \code{"increasing"} for
+\code{"P.Value"} and \code{"adj.P.Val"}, and \code{"decreasing"} for everything else.}
 
-\item{gene_column}{Name of the gene column in \code{x}.}
+\item{gene_column}{Name of the gene column in the result tables.}
+}
+\value{
+Named list with one character vector of genes per group, best gene first. It is empty for groups
+  without any signature genes.
 }
 \description{
-Create group-specific gene signatures based on pairwise differential analysis results
+Selects the genes that are overexpressed in each group, based on the output of \code{de_limma}.
+}
+\details{
+With pairwise results, a gene must be overexpressed compared to at least \code{min_prop} of the other
+groups. Genes are sorted by the number of groups they are overexpressed against, and then by the
+median of their ranks in the individual comparisons.
+
+With average results there is only one comparison per group, so the signature contains the
+overexpressed genes of this comparison in the order given by \code{rank_column}.
+
+If \code{de_limma} used the percentage filter, then a gene must also be expressed in at least
+\code{min_pct} percent of the cells of the group itself.
 }
 \examples{
 library(SingleCellExperiment)
@@ -53,11 +73,14 @@ set.seed(1)
 sce <- mockSCE(ncells = 1000, ngenes = 1000, nspikes = 0)
 sce$group <- rep(LETTERS[1:4], each = 250)
 sce$donor <- rep(LETTERS[1:4], 250)
-sizeFactors(sce) <- rnorm(ncol(sce), mean = 1, sd = .2)
-res_pairwise <- de_limma(x = sce, aggregate_by = c("group", "donor"),
-                         main_covariate = "group", other_covariates = c("donor"))
-create_signatures <- create_signatures(x = res_pairwise, signif_threshold = .95)
-create_signatures
+
+res_pairwise <- de_limma(sce, aggregate_by = c("group", "donor"), main_covariate = "group",
+                         other_covariates = "donor")
+create_signatures(res_pairwise, signif_threshold = 0.95)
+
+res_average <- de_limma(sce, aggregate_by = c("group", "donor"), main_covariate = "group",
+                        other_covariates = "donor", mode = "average")
+create_signatures(res_average, signif_threshold = 0.95, n = 10)
 
 }
 \author{

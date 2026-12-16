@@ -1,230 +1,93 @@
-#' Internal function to filter and rank DEG results
+#' Rank the overexpressed genes of every group in each of its pairwise comparisons
 #'
-#' @author Alexander Bender
-#'
-#' @param res The output of \code{de_limma} run with \code{mode="pairwise"}
-#'
-#' @inheritParams create_signatures
-#'
-#' @importFrom methods as is
-#'
-#' @keywords internal
-#'
-rank_degs <- function(res, delim,
-                      signif_column, signif_threshold,
-                      effect_column, effect_threshold,
-                      rank_column, rank_method,
-                      gene_column, min_pct){
+#' @param results Named list with the pairwise result tables.
+#' @param rank_genes Function that returns the ranked overexpressed genes of one table, given the column
+#'   with the percentage of expressing cells of the group.
+#' @param signed_columns Columns in which the sign gives the direction.
+#' @return List with one element per group, each being a list with the ranked genes versus every other
+#'   group.
+#' @noRd
+.rank_pairwise <- function(results, delim, rank_genes, signed_columns) {
 
-  if(!class(res) %in% c("list", "SimpleList") | is.null(names(res))){
-    stop("res must be a named list", call.=FALSE)
-  }
+  compared <- do.call(rbind, strsplit(names(results), delim, fixed = TRUE))
+  groups <- unique(c(compared[, 1], compared[, 2]))
 
-  if(!all(grepl(delim, names(res), fixed=TRUE))) stop("delim was not found in all names of the res")
+  sapply(groups, function(group) {
 
-  invisible(match.arg(arg=class(signif_threshold), choices="numeric"))
-  invisible(match.arg(arg=class(effect_threshold), choices="numeric"))
+    # The group is the first one in the contrast, so the table can be used as it is
+    is_first <- compared[, 1] == group
+    first <- lapply(results[is_first], rank_genes, pct_column = "pct.1")
 
-  check.gf <- sum(unlist(lapply(res, function(x)
-    if(!gene_column %in% colnames(x)) return(1) else return(0))))
-  check.sf <- sum(unlist(lapply(res, function(x)
-    if(!signif_column %in% colnames(x)) return(1) else return(0))))
-  check.ef <- sum(unlist(lapply(res, function(x)
-    if(!effect_column %in% colnames(x)) return(1) else return(0))))
-  check.rk <- sum(unlist(lapply(res, function(x)
-    if(!rank_column %in% colnames(x)) return(1) else return(0))))
-
-  if(check.gf>0) stop("gene_column does not exist in all entries of res.list!")
-  if(check.sf>0) stop("signif_column does not exist in all entries of res.list!")
-  if(check.ef>0) stop("effect_column does not exist in all entries of res.list!")
-  if(check.rk>0) stop("rank_column does not exist in all entries of res.list!")
-
-  rank_method <- match.arg(rank_method, c("decreasing", "increasing"))
-
-  # Ranking
-  nm <- data.frame(t(as.data.frame(strsplit(names(res), delim, fixed=TRUE), check.names = FALSE)), check.names = FALSE)
-  colnames(nm) <- c("first", "second")
-  rownames(nm) <- NULL
-  nm2 <- nm[,2:1]
-  nm$direction <- "forward"
-  nm2$direction <- "reverse"
-  colnames(nm2) <- colnames(nm)
-  nm <- rbind(nm, nm2)
-
-  u <- unique(c(nm$first, nm$second))
-
-  l <- sapply(u, function(f){
-
-    y <- nm[nm$first %in% f,]
-
-    y2 <- lapply(1:nrow(y), function(z){
-
-      yy <- y[z,,drop=FALSE]
-
-      if(yy$direction=="forward"){
-
-        current_contrast <- paste0(yy$first, delim, yy$second)
-        here <- res[[current_contrast]]
-        pct.at <- "pct.1"
-
-      } else {
-
-        current_contrast <- paste0(yy$second, delim, yy$first)
-        here <- res[[current_contrast]]
-        here[[effect_column]] <- here[[effect_column]] * -1
-        pct.at <- "pct.2"
-
-      }
-
-      if(!pct.at %in% colnames(here) & min_pct > 0){
-        stop("min_pct > 0 but pct.1/2 column does not exist")
-      }
-
-      if(!pct.at %in% colnames(here) & min_pct == 0){
-        here[[pct.at]] <- 0
-      }
-
-      here <- here[here[[pct.at]] >= min_pct,]
-
-
-      h <- here[here[[signif_column]] < signif_threshold & here[[effect_column]] > effect_threshold,]
-      k <- if(rank_method=="decreasing") TRUE else FALSE
-      o <- order(h[[rank_column]], decreasing = k)
-      h[o,][[gene_column]]
-
+    # The group is the second one in the contrast, so the signs must be reversed
+    is_second <- compared[, 2] == group
+    second <- lapply(results[is_second], function(tt) {
+      for (i in intersect(signed_columns, colnames(tt))) tt[[i]] <- -tt[[i]]
+      rank_genes(tt, pct_column = "pct.2")
     })
 
-    names(y2) <- y$second
-    return(y2)
-
+    setNames(c(first, second), c(compared[is_first, 2], compared[is_second, 1]))
 
   }, simplify = FALSE)
 
-  l <- as(l, "SimpleList")
-  return(l)
-
 }
 
-#' Convert ranks to signatures
+#' Combine the ranked genes of one group to its signature
 #'
-#' @param ranked The output of \code{rank_degs}
-#' @author Alexander Bender
-#' @keywords internal
-#' @importFrom utils head
+#' Genes are sorted by the number of groups they are overexpressed against, then by their median rank.
+#'
+#' @param ranked List with the ranked genes of the group versus every other group.
+#' @return Character vector with gene names, best gene first.
 #' @importFrom stats median
-#' @inheritParams create_signatures
-#'
-ranks2signatures <- function(ranked, min_prop, n, exclude_groups){
+#' @importFrom utils head
+#' @noRd
+.combine_ranks <- function(ranked, min_prop, n) {
 
-  if(!is.null(exclude_groups)){
-    if(!sum(exclude_groups %in% names(ranked))==length(exclude_groups))
-      stop("Specified exclude_groups does not exist as a group name")
-  }
+  ranks <- .rankmatrix(ranked)
+  n_groups <- rowSums(!is.na(ranks))
+  ranks <- ranks[n_groups >= max(1, floor(min_prop * ncol(ranks))), , drop = FALSE]
+  if (nrow(ranks) == 0) return(character(0))
 
-  if(is.null(names(ranked))) stop("ranked has no names")
-  if(min_prop > 1 | min_prop <= 0) stop("min_prop must be between >= 0 and <= 1")
-  if(is.finite(n)){
-    if(n <= 0 | (n %% 1 > 0)) stop("n must be an even number larger 0 or Inf")
-  }
-
-  # optionally remove exclude_groups from ranked
-  sdf <- setdiff(names(ranked), exclude_groups)
-  ranked <- ranked[sdf]
-  ranked <- sapply(names(ranked), function(x){
-
-    r <- ranked[[x]]
-    k <- intersect(names(r), sdf)
-    r[k]
-
-  }, simplify = FALSE)
-
-  nms <- names(ranked)
-  s <- sapply(nms, function(x){
-
-    genes_ranked <- ranked[[x]]
-    genes_ranked[[x]] <- NULL
-
-    # rank matrix, low values means high ranks and viceversa, 1 means not present in that pairwise list:
-    rmat <- .rankmatrix(genes_ranked)
-
-    # Get the genes that qualify as markers given the number of groups and the min_prop
-    isna <- !is.na(rmat)
-    from <- ncol(rmat)
-    to   <- floor(min_prop*from)
-    to <- if(to==0) 1 else to
-
-    med  <- function(y) median(y,na.rm=TRUE)
-
-    # take the rankmatrix (so each entry is the rank of the gene in the individual ranking),
-    # and then calculate the median of the ranks -- that is the final ranking metric
-    final <- lapply(from:to, function(n){
-
-      idx <- base::rowSums(isna)==n
-      if(sum(idx)==0) return(NULL)
-
-      rmat_x <- rmat[idx,,drop=FALSE]
-
-      # get the median of the ranks
-      mat <- apply(rmat_x, 1, med)
-
-      # rank by the median
-      o <- order(mat)
-
-      markers.df <- data.frame(rmat_x[o,,drop=FALSE], check.names=FALSE)
-
-      return(markers.df)
-
-    })
-
-    final <- do.call(rbind, final)
-
-    final[!is.na(final)] <- 1
-    final[is.na(final)]  <- 0
-    final <- head(final, n=n)
-    if(length(final) == 0){
-      final <- NULL
-    }
-
-    return(final)
-
-  },simplify = FALSE)
-
-  # Now, based on min_prop filter for groupwise signature genes
-  sigs <- lapply(names(s), function(x){
-
-    sx <- s[[x]]
-    if(is.null(sx)) return(NULL)
-
-    min_cols <- floor(min_prop * ncol(sx))
-
-    keep <- apply(sx == 1, 1, sum) >= min_cols
-    out <- rownames(sx[keep,,drop=FALSE])
-    out
-
-  })
-
-  names(sigs) <- names(s)
-
-  return(sigs)
+  median_rank <- apply(ranks, 1, median, na.rm = TRUE)
+  head(rownames(ranks)[order(-n_groups[rownames(ranks)], median_rank)], n)
 
 }
 
-#' Create group-specific gene signatures based on pairwise differential analysis results
+#' Create group-specific gene signatures from differential analysis results
 #'
-#' @param x List with DE results from \code{de_limma} run with \code{mode="pairwise"}
-#' @param n The maximum number of top signature genes per group to return
-#' @param min_prop A number greater zero and smaller or equal than 1. Defines the stringency of the signature. It is the proportion
-#'   of groups that a gene needs to be overexpressed to. A value of 1 means a gene must be overexpressed versus all other groups. A value
-#'   of 0.75 means overexpressed versus 75\% of other groups.
-#' @param exclude_groups Vector with group names to exclude from signature creation. Can be helpful if a group is expected to be transitional between two other groups
-#'   so one would not expect unique genes defining this group. Can help returning more genes for the remaining groups.
-#' @param signif_column Name of the significance column in \code{x}.
-#' @param signif_threshold Threshold for significance.
-#' @param effect_column Name of the effect column in \code{x}.
-#' @param effect_threshold Threshold for effect size \(below this is "underexpressed", above is "overexpressed"\)
-#' @param gene_column Name of the gene column in \code{x}.
-#' @param rank_column Name of the column in \code{x} to use for ranking.
-#' @param rank_method Either "decreasing" or "increasing" ranking direction
+#' Selects the genes that are overexpressed in each group, based on the output of \code{de_limma}.
+#'
+#' With pairwise results, a gene must be overexpressed compared to at least \code{min_prop} of the other
+#' groups. Genes are sorted by the number of groups they are overexpressed against, and then by the
+#' median of their ranks in the individual comparisons.
+#'
+#' With average results there is only one comparison per group, so the signature contains the
+#' overexpressed genes of this comparison in the order given by \code{rank_column}.
+#'
+#' If \code{de_limma} used the percentage filter, then a gene must also be expressed in at least
+#' \code{min_pct} percent of the cells of the group itself.
+#'
+#' @param x Output of \code{de_limma}, either with \code{mode="pairwise"} or \code{mode="average"}.
+#' @param n The maximum number of top signature genes per group to return.
+#' @param min_prop A number larger than 0 and not larger than 1. Defines the stringency of the signature
+#'   for pairwise results. It is the proportion of other groups that a gene must be overexpressed against.
+#'   A value of 1 means overexpressed versus all other groups, 0.75 means versus 75\% of the other groups.
+#'   The resulting number of groups is rounded down, but is at least one. Not used for average results.
+#' @param exclude_groups Vector with group names to exclude from signature creation. For pairwise results
+#'   the comparisons with these groups are ignored, which can return more genes for the remaining groups,
+#'   for example if a group is transitional between two others. For average results no signature is
+#'   returned for these groups, but they are still part of the average the others were compared with.
+#' @param signif_column Name of the significance column in the result tables.
+#' @param signif_threshold Threshold for significance. Genes must be below.
+#' @param effect_column Name of the effect column in the result tables.
+#' @param effect_threshold Threshold for the effect size. Genes must be above.
+#' @param rank_column Name of the column in the result tables to use for ranking.
+#' @param rank_method Either \code{"decreasing"} or \code{"increasing"}, depending on whether large or
+#'   small values in \code{rank_column} are best. By default, this is \code{"increasing"} for
+#'   \code{"P.Value"} and \code{"adj.P.Val"}, and \code{"decreasing"} for everything else.
+#' @param gene_column Name of the gene column in the result tables.
+#'
+#' @return Named list with one character vector of genes per group, best gene first. It is empty for groups
+#'   without any signature genes.
 #'
 #' @author Alexander Bender
 #'
@@ -234,39 +97,75 @@ ranks2signatures <- function(ranked, min_prop, n, exclude_groups){
 #' sce <- mockSCE(ncells = 1000, ngenes = 1000, nspikes = 0)
 #' sce$group <- rep(LETTERS[1:4], each = 250)
 #' sce$donor <- rep(LETTERS[1:4], 250)
-#' sizeFactors(sce) <- rnorm(ncol(sce), mean = 1, sd = .2)
-#' res_pairwise <- de_limma(x = sce, aggregate_by = c("group", "donor"),
-#'                          main_covariate = "group", other_covariates = c("donor"))
-#' create_signatures <- create_signatures(x = res_pairwise, signif_threshold = .95)
-#' create_signatures
 #'
+#' res_pairwise <- de_limma(sce, aggregate_by = c("group", "donor"), main_covariate = "group",
+#'                          other_covariates = "donor")
+#' create_signatures(res_pairwise, signif_threshold = 0.95)
+#'
+#' res_average <- de_limma(sce, aggregate_by = c("group", "donor"), main_covariate = "group",
+#'                         other_covariates = "donor", mode = "average")
+#' create_signatures(res_average, signif_threshold = 0.95, n = 10)
+#'
+#' @importFrom stats setNames
+#' @importFrom utils head
 #' @export
-create_signatures <- function(x, n=Inf, min_prop=1, exclude_groups=NULL,
-                              signif_column="adj.P.Val", signif_threshold=0.05,
-                              effect_column="logFC", effect_threshold=0,
-                              rank_column="P.Value", rank_method="increasing",
-                              gene_column="Gene"){
+create_signatures <- function(x, n = Inf, min_prop = 1, exclude_groups = NULL,
+                              signif_column = "adj.P.Val", signif_threshold = 0.05,
+                              effect_column = "logFC", effect_threshold = 0,
+                              rank_column = "t", rank_method = NULL, gene_column = "Gene") {
 
-  mode_found <- x$params$mode
-  delim_found <- x$params$delim
-  pct_found <- x$params$min_pct
-  results_found <- x$results
-
-  if(is.null(x$params)){
+  # Check arguments
+  params <- x$params
+  if (is.null(params$mode) || is.null(params$delim) || is.null(params$min_pct) || is.null(x$results))
     stop("This does not look like the (unmodified) output of de_limma!")
+
+  is_number <- function(a) is.numeric(a) && length(a) == 1L && !is.na(a)
+  stopifnot(
+    "n must be a whole number larger than 0, or Inf" =
+      is_number(n) && n > 0 && (is.infinite(n) || n %% 1 == 0),
+    "min_prop must be larger than 0 and not larger than 1" =
+      is_number(min_prop) && min_prop > 0 && min_prop <= 1,
+    "signif_threshold must be a number" = is_number(signif_threshold),
+    "effect_threshold must be a number" = is_number(effect_threshold)
+  )
+
+  if (is.null(rank_method)) {
+    is_pvalue <- rank_column %in% c("P.Value", "adj.P.Val", signif_column)
+    rank_method <- if (is_pvalue) "increasing" else "decreasing"
+  }
+  rank_method <- match.arg(rank_method, c("decreasing", "increasing"))
+
+  results <- as.list(x$results)
+  for (i in c(gene_column, signif_column, effect_column, rank_column))
+    if (!all(vapply(results, function(tt) i %in% colnames(tt), logical(1))))
+      stop("Column '", i, "' does not exist in all result tables")
+
+  # Overexpressed genes of one table, best gene first
+  rank_genes <- function(tt, pct_column) {
+    keep <- tt[[signif_column]] < signif_threshold & tt[[effect_column]] > effect_threshold
+    if (params$min_pct > 0) keep <- keep & tt[[pct_column]] >= params$min_pct
+    tt <- tt[which(keep), , drop = FALSE]
+    as.character(tt[[gene_column]][order(tt[[rank_column]], decreasing = rank_method == "decreasing")])
   }
 
-  if(is.null(mode_found) | is.null(delim_found) | is.null(pct_found) | is.null(results_found)){
-    stop("This does not look like the (unmodified) output of de_limma!")
+  is_pairwise <- params$mode == "pairwise"
+  ranked <- if (is_pairwise) {
+    .rank_pairwise(results, params$delim, rank_genes, unique(c(effect_column, "logFC", "t")))
+  } else {
+    lapply(results, rank_genes, pct_column = "pct.1")
   }
 
-  ranked <- rank_degs(res=x$results, delim=delim_found, signif_column=signif_column, signif_threshold=signif_threshold,
-                      effect_column=effect_column, effect_threshold=effect_threshold,
-                      rank_column=rank_column, rank_method=rank_method,
-                      gene_column=gene_column, min_pct=x$params$min_pct)
+  # Remove unwanted groups
+  if (!all(exclude_groups %in% names(ranked)))
+    stop("exclude_groups contains names that are not a group: ",
+         toString(setdiff(exclude_groups, names(ranked))))
 
-  signatures <- ranks2signatures(ranked=ranked, n=n, min_prop=min_prop, exclude_groups=exclude_groups)
+  groups <- setdiff(names(ranked), exclude_groups)
+  if (length(groups) < if (is_pairwise) 2 else 1)
+    stop("Not enough groups left after removing exclude_groups")
 
-  return(signatures)
+  if (!is_pairwise) return(lapply(ranked[groups], head, n))
+
+  lapply(ranked[groups], function(i) .combine_ranks(i[intersect(names(i), groups)], min_prop, n))
 
 }

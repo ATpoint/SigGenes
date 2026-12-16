@@ -1,5 +1,5 @@
 Package: SigGenes
-Title: Automated differential analysis and signature generation for bulk and single-cell data
+Title: Automated differential analysis and signature generation, mainly for bulk and single-cell data
 Description: Automated differential analysis between groups based on limma and generation of per-group signatures via custom filtering.
 Version: 1.3.0
 Author: Alexander Bender [aut,cre]
@@ -7,7 +7,7 @@ Maintainer: Alexander Bender <atpoint90@gmail.com>
 License: LGPL (>=2)
 Encoding: UTF-8
 Depends:
-  R (>= 4.0)
+  R (>= 4.3)
 Imports: 
   edgeR (>= 4.0.0), 
   limma,

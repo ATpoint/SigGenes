@@ -1,8 +1,9 @@
 #' Differential expression analysis with limma
 #'
-#' Performs differential expression analysis between all groups of a main covariate. The input may
-#' be aggregated to pseudobulk samples, converted from counts to log2 counts per million, or used
-#' directly if it already contains prefiltered expression values on the log2 scale.
+#' Performs differential analysis between all groups of a main covariate. The input may be aggregated
+#' to pseudobulk samples, converted from counts to log2 counts per million, or used directly if it
+#' already contains prefiltered values on the log2 scale. The main use case is bulk and single-cell
+#' RNA-seq, but any count data, or log2-scale data with `use_directly`, can be used.
 #'
 #' Pairwise comparisons test every level of `main_covariate` against every other level. Average
 #' comparisons test each level against the average of all remaining levels.
@@ -22,13 +23,13 @@
 #' @param aggregate_by Optional character vector naming columns in the metadata used to aggregate
 #'   cells into pseudobulk samples. All model covariates must be part of it.
 #' @param use_directly Logical scalar. If `TRUE`, `x` is used directly for testing and is assumed
-#'   to be prefiltered and on the log2 scale. Normalization and `prefilter_method` are skipped.
+#'   to be prefiltered and on the log2 scale. Normalization and `prefilter_method` are skipped. Cannot
+#'   be combined with `aggregate_by`, because pseudobulks are sums of counts.
 #' @param limma_method Moderation method passed to `limma::treat`. Either `"trend"` to use
 #'   intensity-dependent empirical Bayes moderation or `"ordinary"` for ordinary empirical Bayes
 #'   moderation.
 #' @param prefilter_method Gene-filtering method. One of `"percent_expressed"`, `"filterByExpr"`,
-#'   or `"none"`. Note that `"percent_expressed"` only removes genes if `min_pct` is larger than
-#'   zero.
+#'   or `"none"`. `"percent_expressed"` only uses the filter defined by `min_pct`.
 #' @param mode Contrast mode. `"pairwise"` performs all pairwise comparisons. `"average"` compares
 #'   each group against the average of all remaining groups.
 #' @param main_covariate Character scalar naming the primary grouping variable in the metadata. It
@@ -36,8 +37,10 @@
 #' @param other_covariates Optional character vector naming additional model covariates in the
 #'   metadata. Numeric covariates are treated as continuous.
 #' @param min_pct Numeric scalar greater than or equal to zero. Minimum percentage of expressing
-#'   cells required in at least one group. If larger than zero then this filter is always applied,
-#'   in addition to the selected `prefilter_method`.
+#'   cells (or samples) required in at least one group. It is applied in addition to
+#'   `prefilter_method = "filterByExpr"`. With `prefilter_method = "none"` or `use_directly = TRUE` it
+#'   is only applied if set explicitly. Pairwise and average results then only contain genes that reach
+#'   it in one of the two sides that are compared. Use 0 to turn it off.
 #' @param min_expr Numeric scalar greater than or equal to zero. Expression threshold passed to
 #'   `get_pexpr()`.
 #' @param min_fc Numeric scalar greater than or equal to one. Minimum fold-change threshold on the
@@ -96,7 +99,7 @@ setMethod("de_limma", "ANY", function(
     x, metadata, aggregate_by = NULL, use_directly = FALSE, limma_method = c("trend", "ordinary"),
     prefilter_method = c("percent_expressed", "filterByExpr", "none"),
     mode = c("pairwise", "average"), main_covariate, other_covariates = NULL,
-    min_pct = 0, min_expr = 0, min_fc = 1, use_weights = FALSE, delim = "_vs_",
+    min_pct = 25, min_expr = 0, min_fc = 1, use_weights = FALSE, delim = "_vs_",
     size_factors = NULL, return_object = FALSE, verbose = FALSE) {
 
   # Check arguments
@@ -123,6 +126,8 @@ setMethod("de_limma", "ANY", function(
     "min_expr must be a numeric scalar greater than or equal to zero" = is_number(min_expr, 0),
     "min_fc must be a numeric scalar greater than or equal to one" = is_number(min_fc, 1),
     "use_directly must be TRUE or FALSE" = is_flag(use_directly),
+    "use_directly cannot be combined with aggregate_by, as pseudobulks are sums of counts" =
+      !use_directly || is.null(aggregate_by),
     "use_weights must be TRUE or FALSE" = is_flag(use_weights),
     "return_object must be TRUE or FALSE" = is_flag(return_object),
     "verbose must be TRUE or FALSE" = is_flag(verbose),
@@ -135,6 +140,9 @@ setMethod("de_limma", "ANY", function(
   prefilter_method <- match.arg(prefilter_method)
   mode <- match.arg(mode)
   if (use_directly) prefilter_method <- "none"
+
+  # The default of min_pct must not remove genes if no filtering was requested
+  if (prefilter_method == "none" && missing(min_pct)) min_pct <- 0
 
   # Groups in the order in which they are compared
   if (anyNA(data.frame(metadata[, c(main_covariate, other_covariates), drop = FALSE])))
@@ -167,6 +175,7 @@ setMethod("de_limma", "ANY", function(
     x <- pseudobulk$counts
     metadata <- DataFrame(pseudobulk$metadata, check.names = FALSE)
     size_factors <- NULL
+    rm(pseudobulk)
   }
 
   # limma needs valid names, so use safe versions internally and translate back at the end
@@ -207,25 +216,32 @@ setMethod("de_limma", "ANY", function(
     logcpm <- cpm(x, lib.size = metadata$lib.size * metadata$norm.factors, log = TRUE)
   }
 
-  # Testing
-  weights <- if (use_weights) arrayWeights(logcpm[testable, , drop = FALSE], design)
-  contrasts <- .make_contrasts(groups, safe_names, mode, delim, design)
-
-  if (verbose) message("Testing ", ncol(contrasts), " contrast(s)")
-  tables <- .fit_limma(logcpm[testable, , drop = FALSE], design, contrasts, weights, min_fc,
-                       trend = limma_method == "trend")
-
-  # Table for the genes that cannot be tested
+  # Table for the genes that cannot be tested, they are not part of the model
   n <- sum(!testable)
   untested <- data.frame(logFC = rep(0, n), CI.L = rep(0, n), CI.R = rep(0, n),
                          AveExpr = rowMeans(logcpm[!testable, , drop = FALSE]), t = rep(0, n),
                          P.Value = rep(1, n), adj.P.Val = rep(1, n),
-                         row.names = rownames(x)[!testable])
+                         row.names = rownames(logcpm)[!testable])
 
-  # One table per contrast
-  results <- lapply(setNames(seq_along(tables), names(tables)), function(i) {
+  # Both can be large for single cells, so only keep what is needed
+  sce <- if (return_object) {
+    assays <- if (use_directly) list(main = logcpm) else list(counts = x, main = logcpm)
+    SingleCellExperiment(assays, colData = metadata)
+  }
+  rm(x)
+  if (n > 0) logcpm <- logcpm[testable, , drop = FALSE]
 
-    tt <- rbind(tables[[i]], untested[, colnames(tables[[i]])])
+  # Testing
+  weights <- if (use_weights) arrayWeights(logcpm, design)
+  contrasts <- .make_contrasts(groups, safe_names, mode, delim, design)
+
+  if (verbose) message("Testing ", ncol(contrasts), " contrast(s)")
+  results <- .fit_limma(logcpm, design, contrasts, weights, min_fc, trend = limma_method == "trend")
+
+  # Finish the table of each contrast. The loop replaces them one by one, so there is no second copy.
+  for (i in seq_along(results)) {
+
+    tt <- rbind(results[[i]], untested[, colnames(results[[i]])])
 
     if (use_pct) {
       compared <- attr(contrasts, "compared")[[i]]
@@ -236,9 +252,9 @@ setMethod("de_limma", "ANY", function(
 
     tt$adj.P.Val <- p.adjust(tt$P.Value, method = "BH")
     tt <- tt[order(tt$t, decreasing = TRUE), , drop = FALSE]
-    data.frame(Gene = rownames(tt), tt, row.names = NULL)
+    results[[i]] <- data.frame(Gene = rownames(tt), tt, row.names = NULL)
 
-  })
+  }
 
   out <- SimpleList(results = as(results, "SimpleList"))
   out$params <- list(
@@ -249,9 +265,8 @@ setMethod("de_limma", "ANY", function(
   )
 
   if (return_object) {
-    metadata$sample_weights <- weights
-    assays <- if (use_directly) list(main = logcpm) else list(counts = x, main = logcpm)
-    out$sce <- SingleCellExperiment(assays, colData = metadata)
+    sce$sample_weights <- weights
+    out$sce <- sce
   }
 
   return(out)

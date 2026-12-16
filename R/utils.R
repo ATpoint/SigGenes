@@ -17,7 +17,7 @@
 #' @details
 #' When \code{threshold = 0}, detection frequencies are calculated directly
 #' without constructing an intermediate logical expression matrix.
-#' For positive thresholds, a binary expression matrix is generated prior
+#' For positive thresholds, the values are compared with the threshold prior
 #' to aggregation.
 #'
 #' @return A numeric data frame with genes or observations in rows, groups in
@@ -43,6 +43,7 @@
 #'
 #' @author Alexander Bender
 #'
+#' @importFrom methods is
 #' @importFrom scrapper aggregateAcrossCells
 #'
 #' @export
@@ -64,8 +65,10 @@ get_pexpr <- function(data, group, threshold = 0, digits = 2) {
   if (is.data.frame(data))
     data <- as.matrix(data)
 
-  if (threshold > 0)
-    data <- (data >= threshold) * 1
+  # For sparse matrices only compare the stored values, as zeros are always below the threshold
+  if (threshold > 0) {
+    if (is(data, "dgCMatrix")) data@x <- as.numeric(data@x >= threshold) else data <- data >= threshold
+  }
 
   args <- list(x = data, factors = list(group = group))
 

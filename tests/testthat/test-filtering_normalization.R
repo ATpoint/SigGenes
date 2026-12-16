@@ -29,6 +29,21 @@ test_that("min_pct works with use_directly", {
   expect_equal(run(min_pct = 50), 900)
 })
 
+test_that("min_pct is 25 by default, but only if filtering is wanted", {
+  sce <- make_test_sce()
+  assay(sce)[1, ] <- rep(c(1, 0), c(10, 110)) # 25% of the cells in group A
+  assay(sce)[2, ] <- rep(c(1, 0), c(9, 111))
+  assay(sce, "logcounts") <- log2(assay(sce) + 1)
+  tested <- function(...) {
+    res <- de_limma(sce, main_covariate = "group", ...)
+    c(rownames(sce)[1:2] %in% res$results$A_vs_B$Gene, res$params$min_pct)
+  }
+  expect_equal(tested(), c(1, 0, 25))
+  expect_equal(tested(min_pct = 0), c(1, 1, 0))
+  expect_equal(tested(prefilter_method = "none"), c(1, 1, 0))
+  expect_equal(tested(use_assay = "logcounts", use_directly = TRUE), c(1, 1, 0))
+})
+
 test_that("percentages are based on cells and belong to the right group", {
   sce <- make_test_sce()
   assay(sce)[1, ] <- rep(c(1, 0, 0), each = 40)
@@ -52,7 +67,7 @@ test_that("p-values are adjusted for the genes that are in the table", {
 
 test_that("genes without any counts are never significant and do not change other genes", {
   for (nzero in c(1, 1000, 5000)) {
-    res <- de_limma(make_bulk(nzero = nzero), main_covariate = "group")$results$A_vs_B
+    res <- de_limma(make_bulk(nzero = nzero), main_covariate = "group", min_pct = 0)$results$A_vs_B
     is_zero <- res$Gene %in% paste0("g", 1000 + seq_len(nzero))
     expect_equal(nrow(res), 1000 + nzero)
     expect_true(all(res$P.Value[is_zero] == 1 & res$logFC[is_zero] == 0))
@@ -65,7 +80,8 @@ test_that("filters that remove everything give a clear error", {
   sce <- make_bulk()
   expect_error(de_limma(sce, main_covariate = "group", min_pct = 101), "No genes left")
   assay(sce)[] <- 0
-  expect_error(de_limma(sce, main_covariate = "group"), "zero in all samples")
+  expect_error(de_limma(sce, main_covariate = "group"), "No genes left")
+  expect_error(de_limma(sce, main_covariate = "group", min_pct = 0), "zero in all samples")
   expect_warning(de_limma(make_bulk()[1:40, ], main_covariate = "group"), "Fewer than 50 genes")
 })
 
@@ -112,7 +128,8 @@ test_that("the returned object has raw counts, log values and gene annotations",
   expect_equal(SummarizedExperiment::rowData(res$sce)$symbol, toupper(rownames(sce)[1:900]))
 
   sc <- make_test_sce()
-  res <- de_limma(sc, aggregate_by = c("group", "donor"), main_covariate = "group", return_object = TRUE)
+  res <- de_limma(sc, aggregate_by = c("group", "donor"), main_covariate = "group", min_pct = 0,
+                  return_object = TRUE)
   expect_equal(assay(res$sce, "counts")[, "A.D1"], rowSums(assay(sc)[, sc$group == "A" & sc$donor == "D1"]))
   expect_equal(res$sce$ncells, rep(10, 12))
 })

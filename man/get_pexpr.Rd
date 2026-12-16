@@ -32,7 +32,7 @@ using \pkg{scrapper} to reduce runtime and memory consumption.
 \details{
 When \code{threshold = 0}, detection frequencies are calculated directly
 without constructing an intermediate logical expression matrix.
-For positive thresholds, a binary expression matrix is generated prior
+For positive thresholds, the values are compared with the threshold prior
 to aggregation.
 }
 \examples{

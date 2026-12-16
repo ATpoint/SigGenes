@@ -31,3 +31,16 @@ test_that("make_design returns one column per group with the original names", {
   expect_equal(attr(design, "formula"), "~0 + group + batch")
   expect_error(make_design("missing", metadata = metadata), "Not all covariates")
 })
+
+test_that("get_pexpr gives the same with a threshold for dense and sparse matrices", {
+  set.seed(1)
+  x <- matrix(rpois(2000, 1), 20, dimnames = list(paste0("g", 1:20), NULL))
+  group <- rep(c("A", "B"), 50)
+  for (threshold in c(0.5, 1, 2, 3)) {
+    expected <- data.frame(A = rowMeans(x[, group == "A"] >= threshold) * 100,
+                           B = rowMeans(x[, group == "B"] >= threshold) * 100)
+    expect_equal(get_pexpr(x, group, threshold), expected)
+    expect_equal(get_pexpr(Matrix::Matrix(x, sparse = TRUE), group, threshold), expected)
+    expect_equal(get_pexpr(as(Matrix::Matrix(x, sparse = TRUE), "RsparseMatrix"), group, threshold), expected)
+  }
+})

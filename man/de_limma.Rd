@@ -18,7 +18,7 @@ de_limma(x, ...)
   mode = c("pairwise", "average"),
   main_covariate,
   other_covariates = NULL,
-  min_pct = 0,
+  min_pct = 25,
   min_expr = 0,
   min_fc = 1,
   use_weights = FALSE,
@@ -47,15 +47,15 @@ factors, or else a column "norm.factors" in the `colData`, are used for normaliz
 cells into pseudobulk samples. All model covariates must be part of it.}
 
 \item{use_directly}{Logical scalar. If `TRUE`, `x` is used directly for testing and is assumed
-to be prefiltered and on the log2 scale. Normalization and `prefilter_method` are skipped.}
+to be prefiltered and on the log2 scale. Normalization and `prefilter_method` are skipped. Cannot
+be combined with `aggregate_by`, because pseudobulks are sums of counts.}
 
 \item{limma_method}{Moderation method passed to `limma::treat`. Either `"trend"` to use
 intensity-dependent empirical Bayes moderation or `"ordinary"` for ordinary empirical Bayes
 moderation.}
 
 \item{prefilter_method}{Gene-filtering method. One of `"percent_expressed"`, `"filterByExpr"`,
-or `"none"`. Note that `"percent_expressed"` only removes genes if `min_pct` is larger than
-zero.}
+or `"none"`. `"percent_expressed"` only uses the filter defined by `min_pct`.}
 
 \item{mode}{Contrast mode. `"pairwise"` performs all pairwise comparisons. `"average"` compares
 each group against the average of all remaining groups.}
@@ -67,8 +67,10 @@ is always treated as categorical.}
 metadata. Numeric covariates are treated as continuous.}
 
 \item{min_pct}{Numeric scalar greater than or equal to zero. Minimum percentage of expressing
-cells required in at least one group. If larger than zero then this filter is always applied,
-in addition to the selected `prefilter_method`.}
+cells (or samples) required in at least one group. It is applied in addition to
+`prefilter_method = "filterByExpr"`. With `prefilter_method = "none"` or `use_directly = TRUE` it
+is only applied if set explicitly. Pairwise and average results then only contain genes that reach
+it in one of the two sides that are compared. Use 0 to turn it off.}
 
 \item{min_expr}{Numeric scalar greater than or equal to zero. Expression threshold passed to
 `get_pexpr()`.}
@@ -103,9 +105,10 @@ A `SimpleList` containing:
 }
 }
 \description{
-Performs differential expression analysis between all groups of a main covariate. The input may
-be aggregated to pseudobulk samples, converted from counts to log2 counts per million, or used
-directly if it already contains prefiltered expression values on the log2 scale.
+Performs differential analysis between all groups of a main covariate. The input may be aggregated
+to pseudobulk samples, converted from counts to log2 counts per million, or used directly if it
+already contains prefiltered values on the log2 scale. The main use case is bulk and single-cell
+RNA-seq, but any count data, or log2-scale data with `use_directly`, can be used.
 }
 \details{
 Pairwise comparisons test every level of `main_covariate` against every other level. Average

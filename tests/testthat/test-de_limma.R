@@ -107,6 +107,11 @@ test_that("use_directly skips filtering and normalization", {
   expect_true(length(res$results) == 3)
 })
 
+test_that("use_directly cannot be combined with aggregate_by", {
+  expect_error(de_limma(make_test_sce(), main_covariate = "group", use_directly = TRUE,
+                        aggregate_by = c("group", "donor")), "cannot be combined")
+})
+
 test_that("sample weights run", {
   sce <- make_test_sce()
 
