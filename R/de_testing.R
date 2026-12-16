@@ -90,7 +90,7 @@ setGeneric("de_limma", function(x, ...) standardGeneric("de_limma"))
 #' @importFrom Matrix colSums rowSums
 #' @importFrom S4Vectors DataFrame SimpleList
 #' @importFrom SingleCellExperiment SingleCellExperiment
-#' @importFrom stats setNames
+#' @importFrom stats p.adjust setNames
 #' @export
 setMethod("de_limma", "ANY", function(
     x, metadata, aggregate_by = NULL, use_directly = FALSE, limma_method = c("trend", "ordinary"),
