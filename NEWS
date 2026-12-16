@@ -1,3 +1,29 @@
+
+CHANGES IN VERSION 1.3.0
+------------------------
+
+    o `de_limma()` accepts any matrix-like object such as matrix, sparse matrix, data.frame and
+      data.table together with the new argument `metadata`. Size factors can be given with the new
+      argument `size_factors`. Results for a `SingleCellExperiment` are the same as before, except for
+      these fixes:
+    o Fix critical bug: groups with names that only differ in special characters, such as "CD4+" and
+      "CD4-", were mixed up and gave wrong results
+    o Fix a column "sample_weights" in the colData being used even if `use_weights = FALSE`
+    o Fix `min_pct` replacing the result of `filterByExpr`. It is now always applied in addition.
+    o Fix size factors being distorted by the prefiltering. This can also change results if there is a
+      column "norm.factors" in the colData.
+    o Genes that are zero in all samples get logFC = 0 and p-value = 1. Before, these could be
+      significant, influence the results of other genes, or cause an error.
+    o `main_covariate` is always categorical, so cluster numbers work. There is a message if one of
+      `other_covariates` is numeric and therefore continuous.
+    o Unused factor levels are ignored
+    o Duplicated gene names are renamed with `make.unique()` and a warning, before all results were NA
+    o Error if `delim` is part of a group name
+    o The object returned with `return_object = TRUE` contains the filtered counts (assay "counts") in
+      addition to the log values (assay "main"), and the rowData. Reduced dimensions, alternative
+      experiments and other assays are no longer part of it.
+    o More parameters are stored in `params`
+    o Tests are now run by R CMD check, and were extended
 CHANGES IN VERSION 1.2.2
 
     o Use the scrapper package for `get_pexpr()` for speedup and notable decreased memory footprint

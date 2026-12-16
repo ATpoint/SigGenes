@@ -6,7 +6,11 @@ export(de_limma)
 export(get_pexpr)
 export(make_design)
 export(mockSCE)
-importFrom(Matrix,colSums)
+exportMethods(de_limma)
+importFrom(Matrix,
+  colSums,
+  rowSums
+)
 importFrom(S4Vectors,
   DataFrame,
   SimpleList
@@ -17,17 +21,17 @@ importFrom(SingleCellExperiment,
   sizeFactors
 )
 importFrom(SummarizedExperiment,
-  "assay<-",
-  "assayNames<-",
   "colData<-",
+  "rowData<-",
   assay,
   assayNames,
-  colData
+  colData,
+  rowData
 )
 importFrom(edgeR,
-  calcNormFactors,
   cpm,
-  filterByExpr
+  filterByExpr,
+  normLibSizes
 )
 importFrom(limma,
   arrayWeights,
@@ -40,16 +44,18 @@ importFrom(limma,
 )
 importFrom(methods,
   as,
-  is
+  is,
+  setGeneric,
+  setMethod
 )
 importFrom(scrapper,aggregateAcrossCells)
 importFrom(stats,
   as.formula,
   median,
   model.matrix,
-  p.adjust,
   rnbinom,
-  runif
+  runif,
+  setNames
 )
 importFrom(utils,
   combn,
