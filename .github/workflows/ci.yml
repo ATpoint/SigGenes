@@ -40,13 +40,16 @@ jobs:
               )
 
               BiocManager::install(
-                c("edgeR", "limma", "Matrix", "S4Vectors", "SingleCellExperiment", "SummarizedExperiment", "devtools", "remotes", "testthat"), 
+                c("edgeR", "limma", "Matrix", "S4Vectors", "SingleCellExperiment", "SummarizedExperiment", "scrapper", "data.table", "devtools", "remotes", "testthat"), 
                 ask = FALSE, update = FALSE
               )
 
               devtools::document()
 
+              # The tests are part of the check, but here the log shows which ones were run
+              devtools::test(reporter = "check", stop_on_failure = TRUE)
+
               devtools::check(
-                error_on = "error"
+                error_on = "warning"
               )
             '
