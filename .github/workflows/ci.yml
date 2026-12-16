@@ -28,21 +28,13 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v6
 
-      # Docker Hub sometimes rejects downloads because of too many requests
-      - name: Download Bioconductor Docker
-        run: |
-          for i in 1 2 3 4 5; do
-            docker pull bioconductor/bioconductor_docker:RELEASE_3_23 && exit 0
-            sleep 60
-          done
-          exit 1
-
+      # From the GitHub registry, as Docker Hub often rejects downloads because of too many requests
       - name: Check package in Bioconductor Docker
         run: |
           docker run --rm \
             -v "${{ github.workspace }}:/SigGenes" \
             -w /SigGenes \
-            bioconductor/bioconductor_docker:RELEASE_3_23 \
+            ghcr.io/bioconductor/bioconductor_docker:RELEASE_3_23 \
             Rscript --vanilla -e '
               BiocManager::install(
                 c("devtools", "testthat"), ask = FALSE, update = FALSE
