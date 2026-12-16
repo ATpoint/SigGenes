@@ -107,7 +107,7 @@ get_pexpr <- function(data, group, threshold = 0, digits = 2) {
     rownames(x) <- genes
   }
 
-  if (length(dim(x)) != 2L) stop("x must be a SingleCellExperiment or a matrix-like object")
+  if (length(dim(x)) != 2L) stop("x must be a SummarizedExperiment or a matrix-like object")
   if (is.matrix(x) && !is.numeric(x)) stop("x must be numeric")
 
   if (is.null(rownames(x))) {

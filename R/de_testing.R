@@ -12,10 +12,10 @@
 #' Genes that are zero in all samples cannot be tested. If not removed by the prefiltering they are
 #' reported with a logFC of 0 and a p-value of 1.
 #'
-#' @param x Either a `SingleCellExperiment` (or `SummarizedExperiment`), or any matrix-like object
-#'   with genes in rows and samples or cells in columns, such as a matrix, sparse matrix,
-#'   data.frame or data.table. A data.frame or data.table may have one text column, which is used
-#'   as gene names.
+#' @param x Either a `SingleCellExperiment`, `SpatialExperiment` or `SummarizedExperiment`, or any
+#'   matrix-like object with genes in rows and samples or cells in columns, such as a matrix, sparse
+#'   matrix, data.frame or data.table. A data.frame or data.table may have one text column, which is
+#'   used as gene names.
 #' @param use_assay Character scalar specifying the assay to use. Defaults to `"counts"`.
 #' @param metadata A data.frame with one row per column of `x`, in the same order. If both `x` and
 #'   `metadata` have sample names, then these must be identical.
@@ -100,7 +100,7 @@ setMethod("de_limma", "ANY", function(
     size_factors = NULL, return_object = FALSE, verbose = FALSE) {
 
   # Check arguments
-  if (missing(metadata)) stop("metadata is required if x is not a SingleCellExperiment")
+  if (missing(metadata)) stop("metadata is required if x is a matrix-like object")
 
   x <- .check_expression(x)
   metadata <- .check_metadata(metadata, x)
@@ -266,6 +266,9 @@ setMethod("de_limma", "SummarizedExperiment", function(x, use_assay = "counts", 
 
   if (!is.character(use_assay) || length(use_assay) != 1L || !use_assay %in% assayNames(x))
     stop("use_assay must name an assay in x")
+
+  if (any(c("metadata", "size_factors") %in% names(list(...))))
+    stop("metadata and size_factors are taken from x, so they cannot be given as arguments")
 
   expression <- assay(x, use_assay)
 

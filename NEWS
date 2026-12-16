@@ -19,6 +19,7 @@ CHANGES IN VERSION 1.3.0
     o Unused factor levels are ignored
     o Duplicated gene names are renamed with `make.unique()` and a warning, before all results were NA
     o Error if `delim` is part of a group name
+    o `create_signatures()` works if `delim` has special characters such as "." or "|"
     o The object returned with `return_object = TRUE` contains the filtered counts (assay "counts") in
       addition to the log values (assay "main"), and the rowData. Reduced dimensions, alternative
       experiments and other assays are no longer part of it.

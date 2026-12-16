@@ -95,3 +95,10 @@ test_that("the Haemopedia data give known markers", {
   expect_true("ENSG00000153563" %in% sig$CD8T)
   expect_true(all(c("ENSG00000177455", "ENSG00000156738") %in% sig$NveB))
 })
+
+test_that("delim can have special characters", {
+  sce <- make_bulk()
+  expected <- create_signatures(de_limma(sce, main_covariate = "group"))
+  for (delim in c(".", "|", "+", "(", "\\", " vs. "))
+    expect_equal(create_signatures(de_limma(sce, main_covariate = "group", delim = delim)), expected)
+})

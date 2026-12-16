@@ -31,10 +31,10 @@ de_limma(x, ...)
 \S4method{de_limma}{SummarizedExperiment}(x, use_assay = "counts", ...)
 }
 \arguments{
-\item{x}{Either a `SingleCellExperiment` (or `SummarizedExperiment`), or any matrix-like object
-with genes in rows and samples or cells in columns, such as a matrix, sparse matrix,
-data.frame or data.table. A data.frame or data.table may have one text column, which is used
-as gene names.}
+\item{x}{Either a `SingleCellExperiment`, `SpatialExperiment` or `SummarizedExperiment`, or any
+matrix-like object with genes in rows and samples or cells in columns, such as a matrix, sparse
+matrix, data.frame or data.table. A data.frame or data.table may have one text column, which is
+used as gene names.}
 
 \item{...}{For a `SingleCellExperiment`, all the arguments of the matrix method except for
 `metadata` and `size_factors`. These are taken from the object, which means that existing size

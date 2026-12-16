@@ -20,7 +20,7 @@ rank_degs <- function(res, delim,
     stop("res must be a named list", call.=FALSE)
   }
 
-  if(!all(grepl(delim, names(res)))) stop("delim was not found in all names of the res")
+  if(!all(grepl(delim, names(res), fixed=TRUE))) stop("delim was not found in all names of the res")
 
   invisible(match.arg(arg=class(signif_threshold), choices="numeric"))
   invisible(match.arg(arg=class(effect_threshold), choices="numeric"))
@@ -42,7 +42,7 @@ rank_degs <- function(res, delim,
   rank_method <- match.arg(rank_method, c("decreasing", "increasing"))
 
   # Ranking
-  nm <- data.frame(t(as.data.frame(strsplit(names(res), delim), check.names = FALSE)), check.names = FALSE)
+  nm <- data.frame(t(as.data.frame(strsplit(names(res), delim, fixed=TRUE), check.names = FALSE)), check.names = FALSE)
   colnames(nm) <- c("first", "second")
   rownames(nm) <- NULL
   nm2 <- nm[,2:1]

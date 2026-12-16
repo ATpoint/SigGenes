@@ -32,6 +32,31 @@ test_that("a SummarizedExperiment works", {
   expect_same_results(de_limma(se, main_covariate = "group"), de_limma(sce, main_covariate = "group"))
 })
 
+test_that("a SpatialExperiment works, with and without aggregation", {
+  skip_if_not_installed("SpatialExperiment")
+  sce <- make_test_sce()
+  SummarizedExperiment::rowData(sce)$symbol <- toupper(rownames(sce))
+  spe <- SpatialExperiment::SpatialExperiment(
+    assays = assays(sce), colData = colData(sce), rowData = SummarizedExperiment::rowData(sce),
+    spatialCoords = matrix(runif(2 * ncol(sce)), ncol = 2, dimnames = list(NULL, c("x", "y")))
+  )
+  run <- function(x, ...) de_limma(x, main_covariate = "group", return_object = TRUE, ...)
+  expect_same_results(run(spe), run(sce))
+
+  res <- run(spe, aggregate_by = c("group", "donor"))
+  expect_same_results(res, run(sce, aggregate_by = c("group", "donor")))
+  expect_equal(SummarizedExperiment::rowData(res$sce)$symbol, toupper(rownames(res$sce)))
+
+  sizeFactors(spe) <- sizeFactors(sce) <- seq(0.5, 2, length.out = ncol(sce))
+  expect_same_results(run(spe), run(sce))
+})
+
+test_that("metadata cannot be given in addition to the colData", {
+  sce <- make_bulk()
+  expect_error(de_limma(sce, metadata = colData(sce), main_covariate = "group"), "taken from x")
+  expect_error(de_limma(sce, size_factors = rep(1, 12), main_covariate = "group"), "taken from x")
+})
+
 test_that("sparse and dense single cells give the same pseudobulk results", {
   sce <- make_test_sce()
   sparse <- sce
