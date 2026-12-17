@@ -1,3 +1,41 @@
+
+CHANGES IN VERSION 1.3.0
+------------------------
+
+    o `de_limma()` accepts any matrix-like object such as matrix, sparse matrix, data.frame and
+      data.table together with the new argument `metadata`. Size factors can be given with the new
+      argument `size_factors`. Results for a `SingleCellExperiment` are the same as before, except for
+      these fixes:
+    o Fix critical bug: groups with names that only differ in special characters, such as "CD4+" and
+      "CD4-", were mixed up and gave wrong results
+    o Fix a column "sample_weights" in the colData being used even if `use_weights = FALSE`
+    o Fix `min_pct` replacing the result of `filterByExpr`. It is now always applied in addition.
+    o Fix size factors being distorted by the prefiltering. This can also change results if there is a
+      column "norm.factors" in the colData.
+    o Genes that are zero in all samples get logFC = 0 and p-value = 1. Before, these could be
+      significant, influence the results of other genes, or cause an error.
+    o `main_covariate` is always categorical, so cluster numbers work. There is a message if one of
+      `other_covariates` is numeric and therefore continuous.
+    o Unused factor levels are ignored
+    o Duplicated gene names are renamed with `make.unique()` and a warning, before all results were NA
+    o Error if `delim` is part of a group name
+    o `create_signatures()` works if `delim` has special characters such as "." or "|"
+    o The object returned with `return_object = TRUE` contains the filtered counts (assay "counts") in
+      addition to the log values (assay "main"), and the rowData. Reduced dimensions, alternative
+      experiments and other assays are no longer part of it.
+    o More parameters are stored in `params`
+    o The default of `min_pct` is now 25. With `prefilter_method = "none"` or `use_directly = TRUE` it is
+      only applied if set explicitly.
+    o Error if `use_directly` is combined with `aggregate_by`, as this would add up log values
+    o `create_signatures()` supports results from `mode = "average"`
+    o `create_signatures()` ranks by `t` instead of `P.Value` by default, which avoids a wrong order of
+      genes if p-values are exactly zero. The default of `rank_method` now depends on `rank_column`.
+    o `create_signatures()` returns an empty character vector instead of NULL for groups without
+      signature genes, and has an error if `exclude_groups` leaves fewer than two groups
+    o Less memory for many contrasts, for single cells without aggregation, and for `min_expr` larger
+      than zero with sparse data. The latter is also faster.
+    o R 4.3 or later is required
+    o Tests are now run by R CMD check, and were extended
 CHANGES IN VERSION 1.2.2
 
     o Use the scrapper package for `get_pexpr()` for speedup and notable decreased memory footprint

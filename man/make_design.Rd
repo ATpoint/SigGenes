@@ -7,21 +7,21 @@
 make_design(main_covariate, other_covariates = NULL, metadata)
 }
 \arguments{
-\item{main_covariate}{Character string naming the primary covariate.}
+\item{main_covariate}{Character string naming the primary covariate, always treated as categorical.}
 
-\item{other_covariates}{Optional character vector naming additional
-covariates to include in the design.}
+\item{other_covariates}{Optional character vector naming additional covariates to include in the
+design.}
 
 \item{metadata}{Data frame-like object containing the covariates.}
 }
 \value{
-A numeric design matrix. The model formula is stored in the
-  \code{"formula"} attribute.
+A numeric design matrix. The columns of the main covariate are named by its levels. The
+  model formula is stored in the \code{"formula"} attribute.
 }
 \description{
-Builds a model matrix for a main covariate and optional adjustment
-covariates, then verifies that the resulting design is full rank and has
-unique coefficient names.
+Builds a model matrix for a main covariate and optional adjustment covariates, then verifies that
+the resulting design is full rank and has unique coefficient names. Unused factor levels are
+removed.
 }
 \examples{
 metadata <- data.frame(
@@ -29,10 +29,6 @@ metadata <- data.frame(
   batch = factor(rep(c("A", "B"), 4))
 )
 
-design <- make_design(
-  main_covariate = "group",
-  other_covariates = "batch",
-  metadata = metadata
-)
+design <- make_design(main_covariate = "group", other_covariates = "batch", metadata = metadata)
 
 }

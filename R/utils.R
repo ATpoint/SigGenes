@@ -17,7 +17,7 @@
 #' @details
 #' When \code{threshold = 0}, detection frequencies are calculated directly
 #' without constructing an intermediate logical expression matrix.
-#' For positive thresholds, a binary expression matrix is generated prior
+#' For positive thresholds, the values are compared with the threshold prior
 #' to aggregation.
 #'
 #' @return A numeric data frame with genes or observations in rows, groups in
@@ -43,6 +43,7 @@
 #'
 #' @author Alexander Bender
 #'
+#' @importFrom methods is
 #' @importFrom scrapper aggregateAcrossCells
 #'
 #' @export
@@ -64,8 +65,10 @@ get_pexpr <- function(data, group, threshold = 0, digits = 2) {
   if (is.data.frame(data))
     data <- as.matrix(data)
 
-  if (threshold > 0)
-    data <- (data >= threshold) * 1
+  # For sparse matrices only compare the stored values, as zeros are always below the threshold
+  if (threshold > 0) {
+    if (is(data, "dgCMatrix")) data@x <- as.numeric(data@x >= threshold) else data <- data >= threshold
+  }
 
   args <- list(x = data, factors = list(group = group))
 
@@ -88,61 +91,65 @@ get_pexpr <- function(data, group, threshold = 0, digits = 2) {
   return(ro)
 }
 
-#' Makes all pairwise contrasts based on an intercept-less design
-#' @importFrom utils combn
-#' @importFrom limma makeContrasts
-#' @keywords internal
-.make_contrasts_pairwise <- function(u, design, delim) {
-  all_combinations <- combn(u, 2)
+#' Check the expression values and their gene names
+#'
+#' @return Matrix or matrix-like object with unique row names.
+#' @noRd
+.check_expression <- function(x) {
 
-  all_contrasts <- lapply(1:ncol(all_combinations), function(cc) {
-    one <- all_combinations[1, cc, drop = TRUE]
-    two <- all_combinations[2, cc, drop = TRUE]
+  # data.frame and data.table can have the gene names in a text column
+  if (is.data.frame(x)) {
+    x <- as.data.frame(x)
+    is_text <- !vapply(x, is.numeric, logical(1))
+    if (sum(is_text) > 1L)
+      stop("x has several non-numeric columns: ", toString(colnames(x)[is_text]),
+           ". Only one is allowed, which is used as gene names.")
+    genes <- if (any(is_text)) as.character(x[[which(is_text)]])
+      else if (.row_names_info(x) > 0) rownames(x)
+    x <- as.matrix(x[, !is_text, drop = FALSE])
+    rownames(x) <- genes
+  }
 
-    p_raw <- paste0(one, "-", two)
-    p_valid <- paste0(make.names(one), "-", make.names(two))
-    col_valid <- make.names(colnames(design))
+  if (length(dim(x)) != 2L) stop("x must be a SummarizedExperiment or a matrix-like object")
+  if (is.matrix(x) && !is.numeric(x)) stop("x must be numeric")
 
-    co <- suppressWarnings(makeContrasts(contrasts = p_valid, levels = col_valid))
-    rownames(co) <- colnames(design)
-    colnames(co) <- paste0(one, delim, two)
-    co
-  })
+  if (is.null(rownames(x))) {
+    warning("x has no row names, using the row numbers as gene names")
+    rownames(x) <- seq_len(nrow(x))
+  }
 
-  contrasts <- do.call(cbind, all_contrasts)
-  colnames(contrasts) <- gsub("   -   ", delim, colnames(contrasts))
+  if (anyNA(rownames(x))) stop("Gene names must not be missing")
 
-  return(contrasts)
+  if (anyDuplicated(rownames(x))) {
+    duplicated_names <- unique(rownames(x)[duplicated(rownames(x))])
+    warning(length(duplicated_names), " duplicated gene name(s) were renamed with make.unique: ",
+            toString(head(duplicated_names, 5)), if (length(duplicated_names) > 5) ", ...")
+    rownames(x) <- make.unique(rownames(x))
+  }
+
+  return(x)
 }
 
-#' Makes all averaging contrasts based on an intercept-less design
-#' @importFrom limma makeContrasts
-#' @keywords internal
-.make_contrasts_average <- function(u, design) {
-  all_contrasts <- lapply(u, function(cc) {
-    # potentially invalid
-    one <- cc
-    two <- setdiff(u, cc)
-    two2 <- paste0("(", paste(two, collapse = "+"), ") / ", length(two))
+#' Check that the metadata belong to the expression values
+#'
+#' @return The metadata as DataFrame.
+#' @importFrom S4Vectors DataFrame
+#' @importFrom methods is
+#' @noRd
+.check_metadata <- function(metadata, x) {
 
-    # valid
-    onev <- make.names(one)
-    twov <- make.names(two)
-    two2v <- paste0("(", paste(twov, collapse = "+"), ") / ", length(twov))
-    cnv <- make.names(colnames(design))
-    cov <- paste0(onev, " - ", two2v)
-    con <- suppressWarnings(makeContrasts(contrasts = cov, levels = cnv))
-    con
+  if (!is(metadata, "DataFrame")) {
+    if (!is.data.frame(metadata)) stop("metadata must be a data.frame")
+    metadata <- DataFrame(as.data.frame(metadata), check.names = FALSE)
+  }
 
-    rownames(con) <- colnames(design)
-    colnames(con) <- cc
-    con
-  })
+  if (nrow(metadata) != ncol(x)) stop("metadata must have one row per column of x")
 
-  contrasts <- do.call(cbind, all_contrasts)
-  contrasts
+  if (!is.null(colnames(x)) && !is.null(rownames(metadata)) &&
+      !identical(colnames(x), rownames(metadata)))
+    stop("Column names of x and row names of metadata are not identical")
 
-  return(contrasts)
+  return(metadata)
 }
 
 #' Modified from Kolde et al in \code{RobustRankAggreg::rankMatrix()}
@@ -163,7 +170,8 @@ get_pexpr <- function(data, group, threshold = 0, digits = 2) {
   return(rmat)
 }
 
-# Convert size factors to edgeR-style normalization factors
+# Convert size factors to edgeR-style normalization factors. The library sizes must be those that are
+# later multiplied with the normalization factors, so calculate them after filtering.
 .sf2nf <- function(sf, ls) {
   nf <- log(sf / ls)
   nf <- exp(nf - mean(nf))
@@ -304,17 +312,17 @@ aggregate_to_pseudobulk <- function(count_matrix, metadata, aggregate_by,
 
 #' Create an intercept-free design matrix
 #'
-#' Builds a model matrix for a main covariate and optional adjustment
-#' covariates, then verifies that the resulting design is full rank and has
-#' unique coefficient names.
+#' Builds a model matrix for a main covariate and optional adjustment covariates, then verifies that
+#' the resulting design is full rank and has unique coefficient names. Unused factor levels are
+#' removed.
 #'
-#' @param main_covariate Character string naming the primary covariate.
-#' @param other_covariates Optional character vector naming additional
-#'   covariates to include in the design.
+#' @param main_covariate Character string naming the primary covariate, always treated as categorical.
+#' @param other_covariates Optional character vector naming additional covariates to include in the
+#'   design.
 #' @param metadata Data frame-like object containing the covariates.
 #'
-#' @return A numeric design matrix. The model formula is stored in the
-#'   \code{"formula"} attribute.
+#' @return A numeric design matrix. The columns of the main covariate are named by its levels. The
+#'   model formula is stored in the \code{"formula"} attribute.
 #'
 #' @examples
 #' metadata <- data.frame(
@@ -322,37 +330,33 @@ aggregate_to_pseudobulk <- function(count_matrix, metadata, aggregate_by,
 #'   batch = factor(rep(c("A", "B"), 4))
 #' )
 #'
-#' design <- make_design(
-#'   main_covariate = "group",
-#'   other_covariates = "batch",
-#'   metadata = metadata
-#' )
+#' design <- make_design(main_covariate = "group", other_covariates = "batch", metadata = metadata)
 #'
 #' @importFrom stats as.formula model.matrix
 #' @importFrom limma is.fullrank
 #'
 #' @export
 make_design <- function(main_covariate, other_covariates = NULL, metadata) {
+
   covariates <- c(main_covariate, other_covariates)
 
-  if (!length(main_covariate) || length(main_covariate) != 1L)
+  if (length(main_covariate) != 1L)
     stop("main_covariate must be a single column name")
 
   if (!all(covariates %in% colnames(metadata)))
     stop("Not all covariates are present in metadata")
 
-  formula <- as.formula(
-    paste("~ 0 +", paste(covariates, collapse = " + "))
-  )
+  metadata <- data.frame(metadata[, covariates, drop = FALSE], check.names = FALSE)
+  metadata[[main_covariate]] <- as.factor(metadata[[main_covariate]])
+  metadata <- droplevels(metadata)
 
+  # The backticks allow for any column name
+  formula <- as.formula(paste0("~0+`", paste(covariates, collapse = "`+`"), "`"))
   design <- model.matrix(formula, metadata)
-  attr(design, "formula") <- paste(deparse(formula), collapse = "")
+  attr(design, "formula") <- paste("~0 +", paste(covariates, collapse = " + "))
 
-  main_columns <- startsWith(colnames(design), main_covariate)
-  colnames(design)[main_columns] <- substring(
-    colnames(design)[main_columns],
-    nchar(main_covariate) + 1L
-  )
+  is_main <- attr(design, "assign") == 1
+  colnames(design)[is_main] <- levels(metadata[[main_covariate]])
 
   if (anyDuplicated(colnames(design)))
     stop("Design matrix contains duplicated coefficient names")
@@ -360,10 +364,19 @@ make_design <- function(main_covariate, other_covariates = NULL, metadata) {
   if (!is.fullrank(design))
     stop("Design matrix is not full rank")
 
-  design
+  return(design)
 }
 
-# An exact copy of scuttle::mockSCE so we don't need it as dependency
+#' Simulate a SingleCellExperiment
+#'
+#' An exact copy of \code{scuttle::mockSCE}, so that we don't need it as dependency.
+#'
+#' @param ncells Number of cells.
+#' @param ngenes Number of genes.
+#' @param nspikes Number of spike-in transcripts, stored as alternative experiment.
+#'
+#' @return A \code{SingleCellExperiment} with random counts and cell annotations.
+#'
 #' @importFrom stats rnbinom runif
 #' @importFrom S4Vectors DataFrame
 #' @importFrom SummarizedExperiment colData<- colData

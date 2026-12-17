@@ -28,25 +28,29 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v6
 
+      # From the GitHub registry, as Docker Hub often rejects downloads because of too many requests
       - name: Check package in Bioconductor Docker
         run: |
           docker run --rm \
             -v "${{ github.workspace }}:/SigGenes" \
             -w /SigGenes \
-            bioconductor/bioconductor_docker:RELEASE_3_23 \
+            ghcr.io/bioconductor/bioconductor_docker:RELEASE_3_23 \
             Rscript --vanilla -e '
               BiocManager::install(
                 c("devtools", "testthat"), ask = FALSE, update = FALSE
               )
 
               BiocManager::install(
-                c("edgeR", "limma", "Matrix", "S4Vectors", "SingleCellExperiment", "SummarizedExperiment", "devtools", "remotes", "testthat"), 
+                c("edgeR", "limma", "Matrix", "S4Vectors", "SingleCellExperiment", "SummarizedExperiment", "scrapper", "SpatialExperiment", "data.table", "devtools", "remotes", "testthat"), 
                 ask = FALSE, update = FALSE
               )
 
               devtools::document()
 
+              # The tests are part of the check, but here the log shows which ones were run
+              devtools::test(reporter = "check", stop_on_failure = TRUE)
+
               devtools::check(
-                error_on = "error"
+                error_on = "warning"
               )
             '

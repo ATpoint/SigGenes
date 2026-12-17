@@ -2,11 +2,15 @@
 % Please edit documentation in R/de_testing.R
 \name{de_limma}
 \alias{de_limma}
+\alias{de_limma,ANY-method}
+\alias{de_limma,SummarizedExperiment-method}
 \title{Differential expression analysis with limma}
 \usage{
-de_limma(
+de_limma(x, ...)
+
+\S4method{de_limma}{ANY}(
   x,
-  use_assay = "counts",
+  metadata,
   aggregate_by = NULL,
   use_directly = FALSE,
   limma_method = c("trend", "ordinary"),
@@ -14,87 +18,108 @@ de_limma(
   mode = c("pairwise", "average"),
   main_covariate,
   other_covariates = NULL,
-  min_pct = 0,
+  min_pct = 25,
   min_expr = 0,
   min_fc = 1,
   use_weights = FALSE,
   delim = "_vs_",
+  size_factors = NULL,
   return_object = FALSE,
   verbose = FALSE
 )
+
+\S4method{de_limma}{SummarizedExperiment}(x, use_assay = "counts", ...)
 }
 \arguments{
-\item{x}{A `SingleCellExperiment`.}
+\item{x}{Either a `SingleCellExperiment`, `SpatialExperiment` or `SummarizedExperiment`, or any
+matrix-like object with genes in rows and samples or cells in columns, such as a matrix, sparse
+matrix, data.frame or data.table. A data.frame or data.table may have one text column, which is
+used as gene names.}
 
-\item{use_assay}{Character scalar specifying the assay to use. Defaults to
-`"counts"`.}
+\item{...}{For a `SingleCellExperiment`, all the arguments of the matrix method except for
+`metadata` and `size_factors`. These are taken from the object, which means that existing size
+factors, or else a column "norm.factors" in the `colData`, are used for normalization.}
 
-\item{aggregate_by}{Optional character vector naming columns in `colData(x)`
-used to aggregate cells into pseudobulk samples. All model covariates should
-be retained by the aggregation.}
+\item{metadata}{A data.frame with one row per column of `x`, in the same order. If both `x` and
+`metadata` have sample names, then these must be identical.}
 
-\item{use_directly}{Logical scalar. If `TRUE`, the selected assay is used
-directly for testing and is assumed to be prefiltered and on a log2 scale.
-Normalization and prefiltering are skipped.}
+\item{aggregate_by}{Optional character vector naming columns in the metadata used to aggregate
+cells into pseudobulk samples. All model covariates must be part of it.}
 
-\item{limma_method}{Moderation method passed to `limma::treat`. Either
-`"trend"` to use intensity-dependent empirical Bayes moderation or
-`"ordinary"` for ordinary empirical Bayes moderation.}
+\item{use_directly}{Logical scalar. If `TRUE`, `x` is used directly for testing and is assumed
+to be prefiltered and on the log2 scale. Normalization and `prefilter_method` are skipped. Cannot
+be combined with `aggregate_by`, because pseudobulks are sums of counts.}
 
-\item{prefilter_method}{Gene-filtering method. One of
-`"percent_expressed"`, `"filterByExpr"`, or `"none"`.}
+\item{limma_method}{Moderation method passed to `limma::treat`. Either `"trend"` to use
+intensity-dependent empirical Bayes moderation or `"ordinary"` for ordinary empirical Bayes
+moderation.}
 
-\item{mode}{Contrast mode. `"pairwise"` performs all pairwise comparisons.
-`"average"` compares each group against the average of all remaining
-groups.}
+\item{prefilter_method}{Gene-filtering method. One of `"percent_expressed"`, `"filterByExpr"`,
+or `"none"`. `"percent_expressed"` only uses the filter defined by `min_pct`.}
 
-\item{main_covariate}{Character scalar naming the primary grouping variable
-in `colData(x)`.}
+\item{mode}{Contrast mode. `"pairwise"` performs all pairwise comparisons. `"average"` compares
+each group against the average of all remaining groups.}
 
-\item{other_covariates}{Optional character vector naming additional model
-covariates in `colData(x)`.}
+\item{main_covariate}{Character scalar naming the primary grouping variable in the metadata. It
+is always treated as categorical.}
 
-\item{min_pct}{Numeric scalar greater than or equal to zero. Minimum
-percentage of expressing cells required in at least one group when
-`prefilter_method = "percent_expressed"`.}
+\item{other_covariates}{Optional character vector naming additional model covariates in the
+metadata. Numeric covariates are treated as continuous.}
 
-\item{min_expr}{Numeric scalar greater than or equal to zero. Expression
-threshold passed to `get_pexpr()`.}
+\item{min_pct}{Numeric scalar greater than or equal to zero. Minimum percentage of expressing
+cells (or samples) required in at least one group. It is applied in addition to
+`prefilter_method = "filterByExpr"`. With `prefilter_method = "none"` or `use_directly = TRUE` it
+is only applied if set explicitly. Pairwise and average results then only contain genes that reach
+it in one of the two sides that are compared. Use 0 to turn it off.}
 
-\item{min_fc}{Numeric scalar greater than or equal to one. Minimum fold-change
-threshold on the non-log scale passed to `limma::treat`.}
+\item{min_expr}{Numeric scalar greater than or equal to zero. Expression threshold passed to
+`get_pexpr()`.}
 
-\item{use_weights}{Logical scalar. If `TRUE`, sample weights are estimated
-with `limma::arrayWeights`.}
+\item{min_fc}{Numeric scalar greater than or equal to one. Minimum fold-change threshold on the
+non-log scale passed to `limma::treat`.}
 
-\item{delim}{Character scalar used to separate group names in pairwise
-contrast names. Defaults to `"_vs_"`.}
+\item{use_weights}{Logical scalar. If `TRUE`, sample weights are estimated with
+`limma::arrayWeights`.}
 
-\item{return_object}{Logical scalar. If `TRUE`, the processed
-`SingleCellExperiment` is included in the returned object.}
+\item{delim}{Character scalar used to separate group names in pairwise contrast names. Must not
+be part of any group name. Defaults to `"_vs_"`.}
+
+\item{size_factors}{Optional numeric vector with one size factor per column of `x`. By default,
+normalization factors are calculated with `edgeR::normLibSizes`. Not used for pseudobulks. For
+a `SingleCellExperiment` this is set automatically, see below.}
+
+\item{return_object}{Logical scalar. If `TRUE`, a `SingleCellExperiment` with the filtered
+counts (assay "counts"), and the log2 values used for testing (assay "main"), is included in
+the output.}
 
 \item{verbose}{Logical scalar. If `TRUE`, progress messages are printed.}
+
+\item{use_assay}{Character scalar specifying the assay to use. Defaults to `"counts"`.}
 }
 \value{
 A `SimpleList` containing:
 \itemize{
-  \item `results`: a `SimpleList` of differential-expression tables, one per
-    contrast.
+  \item `results`: a `SimpleList` of differential-expression tables, one per contrast.
+    In mode `pairwise` it is every possible pairwise contrast between the group levels.
+    In mode `average` it s each group level vs the average of all other levels.
   \item `params`: parameters and model information used for the analysis.
-  \item `sce`: the processed `SingleCellExperiment`, included only when
-    `return_object = TRUE`.
+  \item `sce`: the processed `SingleCellExperiment`, included only when `return_object = TRUE`.
 }
 }
 \description{
-Performs differential expression analysis on a `SingleCellExperiment` using
-limma. The input may be aggregated to pseudobulk samples, converted from
-counts to log2 counts per million, or used directly when the selected assay
-already contains prefiltered log2-scale expression values.
+Performs differential analysis between all groups of a main covariate. The input may be aggregated
+to pseudobulk samples, converted from counts to log2 counts per million, or used directly if it
+already contains prefiltered values on the log2 scale. The main use case is bulk and single-cell
+RNA-seq, but any count data, or log2-scale data with `use_directly`, can be used.
 }
 \details{
-Pairwise comparisons test every level of `main_covariate` against every other
-level. Average comparisons test each level against the average of all
-remaining levels.
+Pairwise comparisons test every level of `main_covariate` against every other level. Average
+comparisons test each level against the average of all remaining levels.
+
+Group names can contain any characters, such as `CD4+` and `CD4-`.
+
+Genes that are zero in all samples cannot be tested. If not removed by the prefiltering they are
+reported with a logFC of 0 and a p-value of 1.
 }
 \examples{
 library(SingleCellExperiment)
@@ -104,13 +129,14 @@ sce <- mockSCE(ncells = 1000, ngenes = 1000, nspikes = 0)
 sce$group <- rep(LETTERS[1:4], each = 250)
 sce$donor <- rep(LETTERS[1:4], 250)
 
-res <- de_limma(
-  x = sce,
-  aggregate_by = c("group", "donor"),
-  main_covariate = "group",
-  other_covariates = "donor",
-  limma_method = "trend",
-  mode = "pairwise"
-)
+res <- de_limma(sce, aggregate_by = c("group", "donor"), main_covariate = "group",
+                other_covariates = "donor", mode = "pairwise")
 
+# The same with a matrix and a data.frame
+res <- de_limma(counts(sce), metadata = data.frame(colData(sce)),
+                aggregate_by = c("group", "donor"), main_covariate = "group",
+                other_covariates = "donor", mode = "pairwise")
+
+res <- de_limma(sce, aggregate_by = c("group", "donor"), main_covariate = "group",
+                other_covariates = "donor", mode = "average")
 }
