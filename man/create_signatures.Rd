@@ -6,7 +6,7 @@
 \usage{
 create_signatures(
   x,
-  n = Inf,
+  n = 100,
   min_prop = 1,
   exclude_groups = NULL,
   signif_column = "adj.P.Val",
@@ -21,7 +21,9 @@ create_signatures(
 \arguments{
 \item{x}{Output of \code{de_limma}, either with \code{mode="pairwise"} or \code{mode="average"}.}
 
-\item{n}{The maximum number of top signature genes per group to return.}
+\item{n}{The maximum number of top signature genes per group to return, restricted to significant ones
+based on the cutoffs, see below \code{"signif_threshold"} and \code{"effect_threshold"}.
+Defaults to 100, set to Inf to return all genes passing the thresholds.}
 
 \item{min_prop}{A number larger than 0 and not larger than 1. Defines the stringency of the signature
 for pairwise results. It is the proportion of other groups that a gene must be overexpressed against.
@@ -80,7 +82,7 @@ create_signatures(res_pairwise, signif_threshold = 0.95)
 
 res_average <- de_limma(sce, aggregate_by = c("group", "donor"), main_covariate = "group",
                         other_covariates = "donor", mode = "average")
-create_signatures(res_average, signif_threshold = 0.95, n = 10)
+create_signatures(res_average, signif_threshold = 0.95)
 
 }
 \author{

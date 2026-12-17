@@ -63,6 +63,8 @@
 #' @return A `SimpleList` containing:
 #' \itemize{
 #'   \item `results`: a `SimpleList` of differential-expression tables, one per contrast.
+#'     In mode `pairwise` it is every possible pairwise contrast between the group levels.
+#'     In mode `average` it s each group level vs the average of all other levels.
 #'   \item `params`: parameters and model information used for the analysis.
 #'   \item `sce`: the processed `SingleCellExperiment`, included only when `return_object = TRUE`.
 #' }
@@ -83,6 +85,8 @@
 #'                 aggregate_by = c("group", "donor"), main_covariate = "group",
 #'                 other_covariates = "donor", mode = "pairwise")
 #'
+#' res <- de_limma(sce, aggregate_by = c("group", "donor"), main_covariate = "group",
+#'                 other_covariates = "donor", mode = "average")
 #' @importFrom methods setGeneric setMethod
 #' @export
 setGeneric("de_limma", function(x, ...) standardGeneric("de_limma"))

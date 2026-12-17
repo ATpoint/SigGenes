@@ -19,7 +19,8 @@ BiocManager::install("ATpoint/SigGenes")
 
 ## Quick start
 
-The package contains a small bulk dataset of human T, B and NK cells from Haemopedia, with five samples per cell type.
+The package contains a small bulk dataset of human RNA-seq from Haemopedia, with five samples per cell type.
+See the help pages of `?de_limma` and `?create_signatures` for more examples.
 
 ```r
 library(SigGenes)
@@ -39,14 +40,12 @@ lengths(signatures)
 #>   81   23 1097  638
 ```
 
-The gene for CD4 (`ENSG00000010610`) is at the top of `res$results$CD4T_vs_CD8T`, and the one for CD8A (`ENSG00000153563`) is the first gene in `signatures$CD8T`.
-
 ## Input
 
 `x` is one of:
 
 - a `SingleCellExperiment`, `SpatialExperiment` or `SummarizedExperiment`. The metadata are taken from the `colData`, and `use_assay` selects the assay.
-- a matrix, sparse matrix, data.frame or data.table. `metadata` is then a data.frame with one row per column of `x`, in the same order.
+- a matrix, sparse matrix, data.frame or data.table. `metadata` is then a data.frame-like object with one row per column of `x`, in the same order.
 
 ## How the testing works
 

@@ -67,7 +67,9 @@
 #' \code{min_pct} percent of the cells of the group itself.
 #'
 #' @param x Output of \code{de_limma}, either with \code{mode="pairwise"} or \code{mode="average"}.
-#' @param n The maximum number of top signature genes per group to return.
+#' @param n The maximum number of top signature genes per group to return, restricted to significant ones
+#'   based on the cutoffs, see below \code{"signif_threshold"} and \code{"effect_threshold"}.
+#'   Defaults to 100, set to Inf to return all genes passing the thresholds.
 #' @param min_prop A number larger than 0 and not larger than 1. Defines the stringency of the signature
 #'   for pairwise results. It is the proportion of other groups that a gene must be overexpressed against.
 #'   A value of 1 means overexpressed versus all other groups, 0.75 means versus 75\% of the other groups.
@@ -104,12 +106,13 @@
 #'
 #' res_average <- de_limma(sce, aggregate_by = c("group", "donor"), main_covariate = "group",
 #'                         other_covariates = "donor", mode = "average")
-#' create_signatures(res_average, signif_threshold = 0.95, n = 10)
+#' create_signatures(res_average, signif_threshold = 0.95)
 #'
 #' @importFrom stats setNames
 #' @importFrom utils head
 #' @export
-create_signatures <- function(x, n = Inf, min_prop = 1, exclude_groups = NULL,
+create_signatures <- function(x, n = 100,
+                              min_prop = 1, exclude_groups = NULL,
                               signif_column = "adj.P.Val", signif_threshold = 0.05,
                               effect_column = "logFC", effect_threshold = 0,
                               rank_column = "t", rank_method = NULL, gene_column = "Gene") {
@@ -141,18 +144,22 @@ create_signatures <- function(x, n = Inf, min_prop = 1, exclude_groups = NULL,
       stop("Column '", i, "' does not exist in all result tables")
 
   # Overexpressed genes of one table, best gene first
-  rank_genes <- function(tt, pct_column) {
+  rank_genes <- function(tt, pct_column, full = FALSE) {
     keep <- tt[[signif_column]] < signif_threshold & tt[[effect_column]] > effect_threshold
     if (params$min_pct > 0) keep <- keep & tt[[pct_column]] >= params$min_pct
     tt <- tt[which(keep), , drop = FALSE]
-    as.character(tt[[gene_column]][order(tt[[rank_column]], decreasing = rank_method == "decreasing")])
+    if(!full){
+      as.character(tt[[gene_column]][order(tt[[rank_column]], decreasing = rank_method == "decreasing")])
+    } else {
+      tt[order(tt[[rank_column]], decreasing = rank_method == "decreasing"), ]
+    }
   }
 
   is_pairwise <- params$mode == "pairwise"
   ranked <- if (is_pairwise) {
     .rank_pairwise(results, params$delim, rank_genes, unique(c(effect_column, "logFC", "t")))
   } else {
-    lapply(results, rank_genes, pct_column = "pct.1")
+    lapply(results, rank_genes, pct_column = "pct.1", full = TRUE)
   }
 
   # Remove unwanted groups
